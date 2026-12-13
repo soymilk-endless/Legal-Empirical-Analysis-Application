@@ -18,13 +18,21 @@ jobs:
     outputs:
       commit: ${{ steps.ref.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
       - id: ref
+        shell: bash
         run: |
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --depth=1 origin refs/heads/main
+          git checkout --detach FETCH_HEAD
           test -f package-lock.json
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git archive --format=zip -o public-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-source
+          path: public-source.zip
+          if-no-files-found: error
 
   installers:
     needs: source
@@ -37,9 +45,11 @@ jobs:
           - { runner: macos-15, platform: macos-arm64, bundle: dmg, ext: dmg }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          name: public-source
+          path: source
+      - run: python -m zipfile -e source/public-source.zip .
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -68,9 +78,11 @@ jobs:
     needs: source
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          name: public-source
+          path: source
+      - run: python -m zipfile -e source/public-source.zip .
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -93,9 +105,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          name: public-source
+          path: source
+      - run: python -m zipfile -e source/public-source.zip .
       - uses: actions/download-artifact@v4
         with:
           pattern: '{windows-x64,macos-arm64,html}'
@@ -104,6 +118,7 @@ jobs:
       - name: Publish all three files
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_COMMIT: ${{ needs.source.outputs.commit }}
         run: |
           version=$(node -p 'require("./package.json").version')
