@@ -1,0 +1,12 @@
+#launch-screen { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: #f5f1e9; color: #2b2720; transition: opacity 200ms ease; }
+#launch-screen[data-ready=true] { opacity: 0; pointer-events: none; }
+.launch-card { display: grid; justify-items: center; gap: 8px; font: 14px system-ui, sans-serif; }
+.launch-card strong { font-size: 21px; }
+.launch-card span { color: #6a5d48; }
+.launch-track { width: 145px; height: 4px; margin-top: 9px; border-radius: 4px; background: #e6dbbf; overflow: hidden; }
+.launch-track::after { content: ''; display: block; width: 40%; height: 100%; border-radius: inherit; background: #b48b3d; animation: launch-progress 1s ease-in-out infinite alternate; }
+@keyframes launch-progress { to { transform: translateX(150%); } }
+@media (prefers-reduced-motion: reduce) {
+  #launch-screen { transition: none; }
+  .launch-track::after { margin-inline: auto; animation: none; }
+}
