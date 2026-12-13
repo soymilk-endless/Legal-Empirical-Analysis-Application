@@ -8,7 +8,7 @@
 | --- | --- |
 | Windows x64 | [EXE 安装包](../../releases/download/v0.1.0/Legal-Empirical-Analysis-v0.1.0-windows-x64.exe) |
 | macOS（Apple 芯片） | [DMG 安装包](../../releases/download/v0.1.0/Legal-Empirical-Analysis-v0.1.0-macos-arm64.dmg) |
-| 浏览器 | [单文件 HTML](../../releases/download/v0.1.0/Legal-Empirical-Analysis.html) · [在线版](https://soymilk-endless.github.io/Legal-Empirical-Analysis-Application/) |
+| 浏览器 | [单文件 HTML](../../releases/download/v0.1.0/Legal-Empirical-Analysis.html) |
 
 [发行说明与全部下载](../../releases)
 
