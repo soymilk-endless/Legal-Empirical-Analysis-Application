@@ -4,11 +4,11 @@
 
 ## 下载
 
-| 平台 | 公开首版 v0.1.0 |
+| 平台 | 公开版 v0.1.35 |
 | --- | --- |
-| Windows x64 | [EXE 安装包](../../releases/download/v0.1.0/Legal-Empirical-Analysis-v0.1.0-windows-x64.exe) |
-| macOS（Apple 芯片） | [DMG 安装包](../../releases/download/v0.1.0/Legal-Empirical-Analysis-v0.1.0-macos-arm64.dmg) |
-| 浏览器 | [单文件 HTML](../../releases/download/v0.1.0/Legal-Empirical-Analysis.html) |
+| Windows x64 | [EXE 安装包](../../releases/download/v0.1.35/Legal-Empirical-Analysis-v0.1.35-windows-x64.exe) |
+| macOS（Apple 芯片） | [DMG 安装包](../../releases/download/v0.1.35/Legal-Empirical-Analysis-v0.1.35-macos-arm64.dmg) |
+| 浏览器 | [单文件 HTML](../../releases/download/v0.1.35/Legal-Empirical-Analysis.html) |
 
 [发行说明与全部下载](../../releases)
 
@@ -17,6 +17,8 @@
 1. 新建项目，导入自己的 Excel、CSV、JSON 或 JSONL 工作表。
 2. 在「数据预处理」拖入支持的裁判文书。摘取结果可以下载 CSV、JSONL，或作为新工作表导入项目。
 3. 在项目中执行统计分析及绘图，也可以在「AI 辅助」中选择项目数据，审阅分析计划后在本机执行。
+
+4. 打开「一站式实证分析」，填写研究问题并确认 AI 推荐的方案。统计完成后可预览报告，也可导出 PDF 或可编辑的 Word。
 
 公开安装包使用独立的本地应用存储。AI 是可选功能，模型请求发送至用户自行配置的服务。公开版不包含项目数据、裁判文书、样本或 API 密钥。
 

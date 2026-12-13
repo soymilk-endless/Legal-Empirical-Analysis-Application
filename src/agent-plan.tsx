@@ -13,9 +13,9 @@ import { Modal } from './ui'
 
 export const agentScopeLabels = { filtered: '已保存的样本规则', all: '全部记录' } as const
 
-export function AgentPlanDialog({ projectName, worksheetName, data, rules, initial, initialScope, destination, busy, retry, close, execute }: {
+export function AgentPlanDialog({ projectName, worksheetName, data, rules, initial, initialScope, destination, busy, retry, requireAnalysis, close, execute }: {
   projectName: string; worksheetName: string; data: Dataset; rules: Rule[]; initial: AgentOperation[]
-  initialScope: AgentRun['scope']; destination: string; busy: boolean; retry: boolean
+  initialScope: AgentRun['scope']; destination: string; busy: boolean; retry: boolean; requireAnalysis?: boolean
   close: () => void; execute: (scope: AgentRun['scope'], operations: AgentOperation[]) => void
 }) {
   const [scope, setScope] = useState(initialScope)
@@ -24,7 +24,8 @@ export function AgentPlanDialog({ projectName, worksheetName, data, rules, initi
   const previews = useMemo(() => operations.map(item =>
     item.status === 'completed' ? undefined : inspectAgentJob(item.job, data, sample)), [operations, data, sample])
   const remaining = operations.filter(item => item.status !== 'completed')
-  const canRun = sample.length > 0 && remaining.length > 0 && !previews.some(preview => preview?.issues.length)
+  const needsAnalysis = requireAnalysis && !operations.some(item => item.job.kind === 'analysis')
+  const canRun = sample.length > 0 && remaining.length > 0 && !needsAnalysis && !previews.some(preview => preview?.issues.length)
 
   function add(job: AgentJob) {
     if (operations.filter(item => item.job.kind === job.kind).length >= agentPlanLimits[job.kind]) return
@@ -36,11 +37,15 @@ export function AgentPlanDialog({ projectName, worksheetName, data, rules, initi
       <dl className="result-meta">
         <div><dt>项目</dt><dd>{projectName}</dd></div>
         <div><dt>工作表</dt><dd>{worksheetName} · 版本 {data.revision ?? 0}</dd></div>
+        <div><dt>统计单位</dt><dd>每行一个{data.unit}</dd></div>
         <div><dt>模型服务</dt><dd>{destination}</dd></div>
       </dl>
       <div className="agent-plan-scope">
         <label>样本范围<select value={scope} disabled={retry}
-          onChange={event => setScope(event.target.value === 'filtered' ? 'filtered' : 'all')}>
+          onChange={event => {
+            setScope(event.target.value === 'filtered' ? 'filtered' : 'all')
+            setOperations(items => items.map(item => ({ ...item, rationale: undefined })))
+          }}>
           <option value="all">{agentScopeLabels.all}</option>
           <option value="filtered">{agentScopeLabels.filtered}</option>
         </select></label>
@@ -57,7 +62,8 @@ export function AgentPlanDialog({ projectName, worksheetName, data, rules, initi
         return <fieldset className="agent-plan-item" key={item.id}>
           <legend>{item.job.kind === 'analysis' ? '统计结果' : '图表'}</legend>
           <PlanJob job={item.job} data={data} sample={sample} change={job => setOperations(items =>
-            items.map(value => value.id === item.id ? { ...value, job } : value))} />
+            items.map(value => value.id === item.id ? { ...value, job, rationale: undefined } : value))} />
+          {item.rationale && <p className="muted">{item.rationale}</p>}
           {item.detail && retry && <p className="notice">上次执行：{item.detail}</p>}
           {preview.issues.length > 0 ? <p className="error">{preview.issues.join(' ')}</p>
             : <p className="muted">预计有效 {numberText(preview.included ?? 0)} / {numberText(sample.length)} 条记录</p>}
@@ -74,6 +80,7 @@ export function AgentPlanDialog({ projectName, worksheetName, data, rules, initi
         <button className="button secondary" type="button" onClick={() => add({ kind: 'chart', chart: 'bar', x: '' })}
           disabled={operations.filter(item => item.job.kind === 'chart').length >= agentPlanLimits.chart}><BarChart3 size={15} />添加图表</button>
       </div>}
+      {needsAnalysis && <p className="notice">实证报告至少需要一项统计分析。</p>}
       <p className="muted">统计和绘图在本机执行。模型依据受限的统计摘要生成解读。</p>
     </div>
     <div className="dialog-actions">

@@ -1024,6 +1024,22 @@ progress { width: 100%; height: 9px; accent-color: var(--accent); }
 .agent-run-heading { display: grid; gap: 3px; padding: 10px 12px; background: #faf7ef; border-radius: 7px; }
 .agent-run-heading span { font-size: .82rem; }
 .agent-plan-dialog { width: min(760px, calc(100vw - 28px)); }
+.report-form { max-width: 1000px; }
+.report-form > .actions > label { display: grid; gap: 5px; }
+.report-form > .actions:has(> label) { align-items: end; }
+.report-clarification { display: grid; gap: 8px; padding: 12px 14px; background: var(--soft-gold); border-radius: 7px; }
+.report-preview { max-width: 1000px; margin-top: 24px; scroll-margin-top: 14px; }
+.report-document { display: grid; gap: 12px; padding: clamp(16px, 4vw, 40px); min-width: 0; }
+.report-document h3 { font-size: 1.65rem; line-height: 1.35; }
+.report-document h4 { font-size: 1.2rem; margin-top: 10px; }
+.report-document h5 { font-size: 1rem; margin-top: 3px; }
+.report-document p, .report-document h3, .report-document h4, .report-document h5 { overflow-wrap: anywhere; }
+.report-document p { white-space: pre-wrap; }
+.report-document caption { caption-side: top; text-align: left; font-weight: 650; padding: 8px 0; }
+.report-document td, .report-document th { white-space: normal; min-width: 72px; overflow-wrap: anywhere; }
+.report-document figure { margin: 4px 0; text-align: center; }
+.report-document figure img { display: block; width: min(100%, 780px); margin: auto; }
+.report-document figcaption { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .agent-plan-scope { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
 .agent-plan-scope > span { padding-bottom: 7px; font-size: .85rem; color: var(--muted); }
 .agent-plan-item { display: grid; gap: 9px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }

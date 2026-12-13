@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleCheck, Download, RotateCcw } from 'lucide-react'
+import { ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleCheck, Download, FileText, RotateCcw } from 'lucide-react'
 import { aiEndpoint, aiReadiness } from './ai-models'
 import type { AiProfile } from './ai-models'
 import { AgentPlanDialog, agentScopeLabels } from './agent-plan'
 import { agentToolLabels, executeAgent, labelAgentJob, suggestAgentPlan } from './agent-research'
 import type { AgentOperation, AgentRun, AgentStep } from './agent-types'
 import type { AgentLink } from './ai-conversations'
+import { runStatuses } from './empirical-report'
 import { projectWorksheets, worksheetName } from './project-worksheets'
 import { dateTime, makeId, methodName, numberText, sampleRecords } from './research'
 import type { Project, ProjectWorksheet, Result } from './research'
@@ -15,15 +16,12 @@ import { errorMessage, Modal } from './ui'
 
 export type AgentSource = { projectId?: string; worksheetId?: string; scope: AgentRun['scope'] }
 export type AgentRequest = { conversationId: string; prompt: string; goal: string }
-type Task = {
+type Task<Request = unknown> = {
   projectId: string; projectName: string; sheet: ProjectWorksheet; sheetName: string
-  scope: AgentRun['scope']; goal: string; request?: AgentRequest
+  scope: AgentRun['scope']; goal: string; request?: Request
 }
-type Completed = { task: Task; run: AgentRun; results: Result[] }
-type Draft = { task: Task; operations: AgentOperation[]; retry?: AgentRun }
-export const runStatuses: Record<AgentRun['status'], string> = {
-  completed: '已完成', partial: '部分完成', stopped: '已停止', failed: '执行失败',
-}
+type Completed<Request> = { task: Task<Request>; run: AgentRun; results: Result[] }
+type Draft<Request> = { task: Task<Request>; operations: AgentOperation[]; retry?: AgentRun }
 
 function taskScope(task: Task) {
   return { data: task.sheet.dataset, rules: task.scope === 'filtered' ? task.sheet.rules : [],
@@ -40,18 +38,19 @@ async function readTaskProject(task: Task) {
   return latest
 }
 
-export function useProjectAgent({ projects, currentProjectId, profile, secret, sourceBusy, changed, enabled, source, changeSource,
-  answered, saved }: {
+export function useProjectAgent<Request extends { goal: string }>({ projects, currentProjectId, profile, secret, sourceBusy, changed, enabled, source, changeSource,
+  answered, saved, requireAnalysis = false }: {
   projects: ProjectSummary[]; currentProjectId?: string; profile?: AiProfile; secret: string; sourceBusy: boolean; enabled: boolean
   source: AgentSource; changeSource: (source: AgentSource) => void; changed: (project: Project) => void
-  answered: (request: AgentRequest, question: string) => void
-  saved: (projectId: string, run: AgentRun, request?: AgentRequest) => void
+  answered: (request: Request, question: string) => void
+  saved: (project: Project, run: AgentRun, request?: Request) => void
+  requireAnalysis?: boolean
 }) {
   const [project, setProject] = useState<Project>()
-  const [draft, setDraft] = useState<Draft>()
+  const [draft, setDraft] = useState<Draft<Request>>()
   const [stage, setStage] = useState<'planning' | 'running' | 'summarizing' | 'saving'>()
   const [steps, setSteps] = useState<AgentStep[]>([])
-  const [recovery, setRecovery] = useState<Completed>()
+  const [recovery, setRecovery] = useState<Completed<Request>>()
   const [notice, setNotice] = useState('')
   const [problem, setProblem] = useState('')
   const pending = useRef<AbortController>(undefined)
@@ -98,9 +97,9 @@ export function useProjectAgent({ projects, currentProjectId, profile, secret, s
     pending.current?.abort()
   }
 
-  async function plan(request: AgentRequest) {
+  async function plan(request: Request) {
     if (!canPlan || !id || !loaded || !sheet || !profile || pending.current) return
-    const task: Task = { projectId: id, projectName: loaded.name, sheet, sheetName: worksheetName(sheet.dataset, Math.max(index, 0)),
+    const task: Task<Request> = { projectId: id, projectName: loaded.name, sheet, sheetName: worksheetName(sheet.dataset, Math.max(index, 0)),
       scope: source.scope, goal: request.goal, request }
     const controller = new AbortController()
     pending.current = controller
@@ -108,10 +107,10 @@ export function useProjectAgent({ projects, currentProjectId, profile, secret, s
     clearFeedback()
     try {
       await readTaskProject(task)
-      const response = await suggestAgentPlan(profile, secret, task.goal, taskScope(task), controller.signal)
+      const response = await suggestAgentPlan(profile, secret, task.goal, taskScope(task), controller.signal, requireAnalysis)
       if (!alive.current || controller.signal.aborted) return
       if ('question' in response) answered(request, response.question)
-      else setDraft({ task, operations: response.jobs.map(job => ({ id: makeId(), job, status: 'pending' })) })
+      else setDraft({ task, operations: response.jobs.map(job => ({ id: makeId(), ...job, status: 'pending' })) })
     } catch (error) {
       if (alive.current && !controller.signal.aborted) setProblem(errorMessage(error))
     } finally {
@@ -135,7 +134,7 @@ export function useProjectAgent({ projects, currentProjectId, profile, secret, s
       sheetName: worksheetName(sheet.dataset, index), scope: run.scope, goal: run.goal }, operations: run.operations, retry: run })
   }
 
-  async function store(completed: Completed) {
+  async function store(completed: Completed<Request>) {
     const { task, run, results } = completed
     setStage('saving')
     setProblem('')
@@ -144,7 +143,7 @@ export function useProjectAgent({ projects, currentProjectId, profile, secret, s
       changed(updated)
       if (alive.current) {
         if (id === updated.id) setProject(updated)
-        saved(task.projectId, run, task.request)
+        saved(updated, run, task.request)
         setNotice(`${runStatuses[run.status]}，任务记录已保存。`)
         setRecovery(undefined)
         setSteps([])
@@ -233,6 +232,7 @@ export function useProjectAgent({ projects, currentProjectId, profile, secret, s
 
   const dialog = draft && <AgentPlanDialog projectName={draft.task.projectName} worksheetName={draft.task.sheetName} data={draft.task.sheet.dataset}
     rules={draft.task.sheet.rules} initial={draft.operations} initialScope={draft.task.scope} destination={destination}
+    requireAnalysis={requireAnalysis && !draft.retry}
     busy={sourceBusy || !!readiness || !!toolsWarning} retry={!!draft.retry} close={() => setDraft(undefined)}
     execute={(scope, operations) => void start(scope, operations)} />
 
@@ -240,9 +240,10 @@ export function useProjectAgent({ projects, currentProjectId, profile, secret, s
     reviewRetry, sourceControls, feedback, dialog }
 }
 
-export function AgentHistoryDialog({ projects, link, projectId, close, openResult, retry, retryDisabled }: {
+export function AgentHistoryDialog({ projects, link, projectId, close, openResult, openReport, retry, retryDisabled }: {
   projects: ProjectSummary[]; link?: AgentLink; projectId?: string; close: () => void
   openResult: (projectId: string, id: string) => void; retry: (project: Project, run: AgentRun) => void; retryDisabled: boolean
+  openReport?: (project: Project, run: AgentRun) => void
 }) {
   const [id, setId] = useState(link?.projectId ?? projectId ?? projects[0]?.id ?? '')
   const [loaded, setLoaded] = useState<{ id: string; project?: Project; error?: string }>()
@@ -275,7 +276,9 @@ export function AgentHistoryDialog({ projects, link, projectId, close, openResul
         <RunDetail key={run.id} run={run} results={project.results} openResult={result => {
           close()
           openResult(project.id, result)
-        }} retry={run.operations?.some(item => item.status !== 'completed') ? () => { close(); retry(project, run) } : undefined}
+        }} openReport={openReport && (run.charts.length > 0 || project.results.some(result => run.resultIds.includes(result.id)))
+          ? () => { close(); openReport(project, run) } : undefined}
+          retry={run.operations?.some(item => item.status !== 'completed') ? () => { close(); retry(project, run) } : undefined}
           retryDisabled={retryDisabled} />
       </>}
     </div>
@@ -293,8 +296,8 @@ function StepList({ steps }: { steps: AgentStep[] }) {
   </ol>
 }
 
-function RunDetail({ run, results, openResult, retry, retryDisabled }: {
-  run: AgentRun; results: Result[]; openResult: (id: string) => void; retry?: () => void; retryDisabled: boolean
+function RunDetail({ run, results, openResult, openReport, retry, retryDisabled }: {
+  run: AgentRun; results: Result[]; openResult: (id: string) => void; openReport?: () => void; retry?: () => void; retryDisabled: boolean
 }) {
   const [page, setPage] = useState(0)
   const chartPage = Math.min(page, Math.max(0, run.charts.length - 1))
@@ -317,8 +320,11 @@ function RunDetail({ run, results, openResult, retry, retryDisabled }: {
         </span>
       </li>)}
     </ul> : null}
-    {retry && <div className="actions"><button type="button" className="button secondary" disabled={retryDisabled} onClick={retry}>
-      <RotateCcw size={15} />重试未完成步骤</button></div>}
+    {(openReport || retry) && <div className="actions wrap">
+      {openReport && <button type="button" className="button primary" onClick={openReport}><FileText size={15} />预览报告</button>}
+      {retry && <button type="button" className="button secondary" disabled={retryDisabled} onClick={retry}>
+        <RotateCcw size={15} />重试未完成步骤</button>}
+    </div>}
     {run.interpretationIssue && <p className="notice">{run.interpretationIssue}</p>}
     {run.answer && <p className="agent-answer">{run.answer}</p>}
     {found.length > 0 && <ul className="agent-result-links" aria-label="本次统计结果">

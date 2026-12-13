@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Copy, Database, History, MessageSquare, Pencil, Plus, Send, Settings2, Square, Trash2 } from 'lucide-react'
-import { AgentHistoryDialog, runStatuses, useProjectAgent } from './agent-page'
+import { AgentHistoryDialog, useProjectAgent } from './agent-page'
+import { runStatuses } from './empirical-report'
 import type { AgentRequest, AgentSource } from './agent-page'
 import type { AgentRun } from './agent-types'
 import { deleteAiConversation, listAiConversations, saveAiConversation } from './ai-conversations'
@@ -168,10 +169,10 @@ export default function AiPage({ config, secrets, openSettings, visible, project
     }
   }
 
-  const agent = useProjectAgent({ projects, currentProjectId, profile, secret, sourceBusy, changed,
+  const agent = useProjectAgent<AgentRequest>({ projects, currentProjectId, profile, secret, sourceBusy, changed,
     enabled: visible && attached, source, changeSource: source => updateComposer(id, { source }),
     answered: (request, answer) => appendTurn(request.conversationId, { prompt: request.prompt, answer, model, clarification: true }),
-    saved: handleAnalysis })
+    saved: (project, run, request) => handleAnalysis(project.id, run, request) })
 
   const canSend = !loading && !!draft.trim() && !warning && !pending && !agent.busy && (!attached || agent.canPlan)
 

@@ -2,11 +2,12 @@ import { TechnicalText } from './technical-text'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Database, Download, FileSpreadsheet, FileStack,
+  ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Database, Download, FileSpreadsheet, FileStack, FileText,
   Folder, FolderOpen, LayoutGrid, Menu, PanelLeftClose, PanelLeftOpen, Plus, Scale,
   Settings as SettingsIcon, Sparkles, Table2, Trash2, X,
 } from 'lucide-react'
 import type { AiSecrets } from './ai-models'
+import type { AgentSource } from './agent-page'
 import { AnalysisPage, ResultsPage, resultTitle } from './analysis-pages'
 import type { FormulaId } from './analysis-formulas'
 import { settingsForMethod } from './analysis-methods'
@@ -45,9 +46,10 @@ const projectViews = [
   { id: 'data', title: '数据', icon: Database },
   { id: 'results', title: '结果', icon: Table2 },
 ] as const
-type Page = WorkspacePage | 'knowledge' | 'ai'
+type Page = WorkspacePage | 'knowledge' | 'ai' | 'report'
 const KnowledgePage = lazy(() => import('./knowledge-page'))
 const AiPage = lazy(() => import('./ai-page'))
+const ReportPage = lazy(() => import('./report-page'))
 
 function upsertById<T extends { id: string }>(items: T[], entry: T): T[] {
   return items.some(item => item.id === entry.id) ? items.map(item => item.id === entry.id ? entry : item) : [entry, ...items]
@@ -68,7 +70,7 @@ function App() {
   const [active, setActive] = useState('')
   const [page, setPage] = useState<Page>('overview')
   const [knowledgeEntry, setKnowledgeEntry] = useState<{ card: FormulaId; from: 'analysis' | 'results' }>()
-  const [modal, setModal] = useState<'import' | 'template' | 'create-from-file' | 'settings' | null>(null)
+  const [modal, setModal] = useState<'import' | 'template' | 'create-from-file' | 'report-import' | 'settings' | null>(null)
   const [importFormat, setImportFormat] = useState<DataFormat>()
   const [settingsSection, setSettingsSection] = useState<'workspace' | 'api'>('workspace')
   const [naming, setNaming] = useState<'create' | 'rename' | null>(null)
@@ -77,6 +79,9 @@ function App() {
   const [aiSecrets, setAiSecrets] = useState<AiSecrets>({})
   const [aiMounted, setAiMounted] = useState(false)
   const [aiHistoryRequest, setAiHistoryRequest] = useState<{ projectId: string }>()
+  const [reportMounted, setReportMounted] = useState(false)
+  const [reportSource, setReportSource] = useState<AgentSource>()
+  const [reportProjectName, setReportProjectName] = useState('')
   const [worksheetCommand, setWorksheetCommand] = useState<WorksheetCommand>()
   const worksheetSerial = useRef(0)
   const [settings, setSettings] = useState<Settings>(defaultSettings(null))
@@ -167,6 +172,7 @@ function App() {
     setPage(next)
     setWorksheetCommand(undefined)
     if (next === 'ai') setAiMounted(true)
+    if (next === 'report') setReportMounted(true)
     if (next === 'documents') setPreprocessMounted(true)
     if (next === 'charts') setChartSelection(undefined)
     setMenu(false)
@@ -194,6 +200,11 @@ function App() {
     setActive('')
     setProjectTreeOpen(true)
     navigate('overview')
+  }
+
+  function openReportWorkspace() {
+    if (project && page !== 'report') setReportSource({ projectId: project.id, worksheetId: project.dataset?.id, scope: 'filtered' })
+    navigate('report')
   }
 
   function startNewProject() {
@@ -315,12 +326,14 @@ function App() {
     setModal('create-from-file')
   }
 
-  async function importProjectFile(name: string, data: Dataset, source: SourceSnapshot, connection?: WorkbookConnection, existing?: Project) {
+  async function importProjectFile(name: string, data: Dataset, source: SourceSnapshot, connection?: WorkbookConnection,
+    existing?: Project, destination: 'data' | 'report' = 'data') {
     const item = existing ? { ...existing, dataset: data, rules: [] } : { id: makeId(), name, dataset: data, rules: [], results: [] }
     await saveProject(item, source, !!existing)
     connectImportedWorkbook(data, connection)
     keepProject(item)
-    openProject(item, 'data')
+    if (destination === 'report') setReportSource({ projectId: item.id, worksheetId: data.id, scope: 'filtered' })
+    openProject(item, destination)
     setSaveState('saved')
     closeDialog()
   }
@@ -553,7 +566,7 @@ function App() {
     }} />
 
   let body
-  if (page === 'documents' || page === 'ai') body = null
+  if (page === 'documents' || page === 'ai' || page === 'report') body = null
   else if (page === 'knowledge') body = <Suspense fallback={<p role="status">正在打开知识卡片…</p>}>
     <KnowledgePage initialCard={knowledgeEntry?.card} returnTo={project && knowledgeEntry && {
       label: knowledgeEntry.from === 'analysis' ? '分析' : '结果', open: () => navigate(knowledgeEntry.from),
@@ -667,6 +680,9 @@ function App() {
             <FileStack size={19} strokeWidth={1.8} /><span className="nav-label"><TechnicalText text="数据预处理" passive /></span>
           </button>
         </>}
+        <button type="button" title="一站式实证分析" aria-current={page === 'report' ? 'page' : undefined} onClick={openReportWorkspace}>
+          <FileText size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label">一站式实证分析</span>
+        </button>
         <button type="button" title="知识卡片" aria-current={page === 'knowledge' ? 'page' : undefined} onClick={() => openKnowledge()}>
           <BookOpen size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label">知识卡片</span>
         </button>
@@ -694,7 +710,7 @@ function App() {
         <div className="breadcrumbs">
           <button className="icon-button menu-button" onClick={() => setMenu(!menu)} aria-label={menu ? '关闭导航' : '打开导航'} aria-expanded={menu} aria-controls="app-sidebar">
             {menu ? <X size={21} /> : <Menu size={21} />}</button>
-          {page === 'knowledge' ? <strong>统计方法与公式</strong> : page === 'ai' ? <strong>研究工作区</strong> : project ? <><button type="button" className="text-button" title="项目列表" onClick={openProjectList}>项目列表</button><ChevronRight size={14} />
+          {page === 'knowledge' ? <strong>统计方法与公式</strong> : page === 'ai' || page === 'report' ? <strong>研究工作区</strong> : project ? <><button type="button" className="text-button" title="项目列表" onClick={openProjectList}>项目列表</button><ChevronRight size={14} />
             <strong title={project.name}>{project.name}</strong></> : <strong><TechnicalText text={page === 'documents' ? '数据预处理' : '项目工作区'} /></strong>}
         </div>
         <span className={`save-state ${saveState === 'failed' ? 'save-failed' : ''}`} role="status">
@@ -702,9 +718,9 @@ function App() {
             <><CircleCheck size={16} />{project && saveState === 'saved' ? '已保存到本机' : '本机存储'}</>}
         </span>
       </header>
-      {project && page !== 'documents' && page !== 'knowledge' && page !== 'ai' && <ProjectMenu key={project.id} groups={groups} />}
+      {project && page !== 'documents' && page !== 'knowledge' && page !== 'ai' && page !== 'report' && <ProjectMenu key={project.id} groups={groups} />}
       <main id="work-area" className={`workspace${worksheetPage ? ' spreadsheet-workspace' : page === 'knowledge' ? ' knowledge-work-area' : ''}`} tabIndex={-1}>
-        {project && workbookStatus && !worksheetPage && page !== 'knowledge' && page !== 'documents' && page !== 'ai' && <p className="notice" role="status">{workbookStatus}</p>}
+        {project && workbookStatus && !worksheetPage && page !== 'knowledge' && page !== 'documents' && page !== 'ai' && page !== 'report' && <p className="notice" role="status">{workbookStatus}</p>}
         {!worksheetPage && <>{openIssue}{saveIssue}</>}
         {(project || page === 'documents') && nameField}
         {body}
@@ -712,6 +728,14 @@ function App() {
           <Suspense fallback={<p role="status">正在打开 AI 辅助…</p>}>
             <AiPage config={preferences.ai} secrets={aiSecrets} visible={page === 'ai'} openSettings={() => openSettings('api')} historyRequest={aiHistoryRequest}
               projects={projectList} currentProjectId={project?.id} sourceBusy={projectBusy} changed={keepProject}
+              openResult={(projectId, id) => void openStorageProject(projectId, 'results', { kind: 'result', projectId, id })} />
+          </Suspense>
+        </div>}
+        {reportMounted && <div hidden={page !== 'report'}>
+          <Suspense fallback={<p role="status">正在打开分析工作流…</p>}>
+            <ReportPage config={preferences.ai} secrets={aiSecrets} visible={page === 'report'} openSettings={() => openSettings('api')}
+              projects={projectList} currentProjectId={project?.id} sourceBusy={projectBusy} requestedSource={reportSource}
+              changed={keepProject} openImport={() => { setReportProjectName(''); setModal('report-import') }}
               openResult={(projectId, id) => void openStorageProject(projectId, 'results', { kind: 'result', projectId, id })} />
           </Suspense>
         </div>}
@@ -747,6 +771,8 @@ function App() {
       projectName={fileDraft.name} changeProjectName={name => setFileDraft({ ...fileDraft, name })}
       close={() => { setFileDraft(undefined); closeDialog() }}
       commit={(data, source, connection) => importProjectFile(fileDraft.name.trim(), data, source, connection)} />}
+    {modal === 'report-import' && <ImportDialog close={closeDialog} projectName={reportProjectName} changeProjectName={setReportProjectName}
+      commit={(data, source, connection) => importProjectFile(reportProjectName.trim(), data, source, connection, undefined, 'report')} />}
     {modal === 'settings' && <SettingsWindow preferences={preferences} aiSecrets={aiSecrets} initialSection={settingsSection} projects={projectList} currentProject={project?.id}
       projectBusy={projectBusy} storageActions={storageActions} desktop={desktop} canRestart={!projectBusy}
       close={() => setModal(null)} save={(next, secret) => {

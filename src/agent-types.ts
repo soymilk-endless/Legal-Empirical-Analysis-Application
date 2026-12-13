@@ -6,7 +6,7 @@ export type AgentChart = { id: string; title: string; image: string; included: n
 export type AgentJob = { kind: 'analysis'; settings: Settings } |
   { kind: 'chart'; chart: AgentChartType; x: string; y?: string }
 export type AgentOperation = {
-  id: string; job: AgentJob; status: 'pending' | 'completed' | 'failed'; detail?: string; fields?: string[]
+  id: string; job: AgentJob; status: 'pending' | 'completed' | 'failed'; detail?: string; fields?: string[]; rationale?: string
 }
 export type AgentRun = {
   id: string
@@ -14,6 +14,7 @@ export type AgentRun = {
   worksheetId: string
   worksheetName: string
   revision: number
+  dataSource?: { name: string; unit: string; population: number; filters: string[] }
   scope: 'filtered' | 'all'
   sample: number
   goal: string
