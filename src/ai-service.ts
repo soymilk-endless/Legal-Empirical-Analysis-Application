@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { aiEndpoint, aiReadiness } from './ai-models'
+import { makeId } from './research'
+import { aiChatEndpoint, aiConnectionWarning, aiModelsEndpoint, aiReadiness, modelIds } from './ai-models'
 import type { AiProfile, AiProtocol } from './ai-models'
 
 export type AiMessage = { role: 'user' | 'assistant'; content: string }
@@ -32,13 +33,22 @@ function responseText(payload: unknown, protocol: AiProtocol): string {
   return typeof content === 'string' ? content.trim() : ''
 }
 
-function statusMessage(status: number) {
+function statusMessage(status: number, listing: boolean) {
   if (status === 401 || status === 403) return '服务拒绝了请求。请核对密钥和模型权限。'
+  if (status === 402) return '服务额度不足，请检查服务商账户。'
+  if (listing && [400, 404, 405, 501].includes(status)) return '服务未提供模型列表，可手动填写模型 ID。'
   if (status === 404) return '服务未找到接口或模型。请核对请求地址和模型 ID。'
   if (status === 429) return '服务限制了调用频率或额度。请检查服务商账户。'
   if (status === 400 || status === 422) return '服务未接受请求。请核对接口格式与模型 ID。'
   if (status >= 300 && status < 400) return '接口返回了重定向。请填写最终 API 地址。'
+  if (status >= 500) return '模型服务暂时不可用，请稍后重试。'
   return `服务返回 HTTP ${status}。`
+}
+
+export class AiHttpError extends Error {
+  constructor(readonly status: number, listing: boolean) {
+    super(statusMessage(status, listing))
+  }
 }
 
 async function readResponse(response: Response) {
@@ -75,13 +85,17 @@ export async function requestAi(profile: AiProfile, secret: string, instruction:
 }
 
 export function redactAiSecret(text: string, secret: string) {
-  return secret ? text.replaceAll(secret, '[密钥已隐藏]') : text
+  const clean = secret ? text.replaceAll(secret, '[密钥已隐藏]') : text
+  return clean.replace(/\bsk-[A-Za-z0-9_-]{12,}/giu, '[密钥已隐藏]')
 }
 
-async function waitForDesktop<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+async function waitForDesktop<T>(request: Promise<T>, signal: AbortSignal, requestId: string): Promise<T> {
   let cancel: () => void = () => {}
   const stopped = new Promise<never>((_, reject) => {
-    cancel = () => reject(signal.reason)
+    cancel = () => {
+      void invoke('cancel_ai_request', { requestId }).catch(() => {})
+      reject(signal.reason)
+    }
     if (signal.aborted) cancel()
     else signal.addEventListener('abort', cancel, { once: true })
   })
@@ -93,18 +107,36 @@ export async function requestAiPayload(profile: AiProfile, secret: string, paylo
   signal.throwIfAborted()
   const warning = aiReadiness(profile, secret)
   if (warning) throw new Error(warning)
-  const endpoint = aiEndpoint(profile.endpoint.trim()).href
+  if (!payload) throw new Error('无法生成模型请求。')
+  return requestJson(profile, secret, aiChatEndpoint(profile).href, signal, payload)
+}
+
+export async function listAiModels(profile: AiProfile, secret: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const warning = aiConnectionWarning(profile, secret)
+  if (warning) throw new Error(warning)
+  const url = aiModelsEndpoint(profile)
+  if (!url) throw new Error('无法确定模型列表地址，可手动填写模型 ID。')
+  const ids = modelIds(await requestJson(profile, secret, url.href, signal, null), secret)
+  if (!ids.length) throw new Error('未找到可选模型，可手动填写模型 ID。')
+  return ids
+}
+
+async function requestJson(profile: AiProfile, secret: string, endpoint: string, signal: AbortSignal, payload: unknown): Promise<unknown> {
+  const listing = payload === null
   const anthropic = profile.protocol === 'anthropic'
   let reply: { status: number; body: string }
   if (isTauri()) {
     // Desktop requests go through the app's HTTP client so the provider need not allow browser origins.
-    try { reply = await waitForDesktop(invoke('request_ai', { endpoint, protocol: profile.protocol, secret, payload }), signal) }
+    const requestId = makeId()
+    try { reply = await waitForDesktop(invoke('request_ai', { endpoint, protocol: profile.protocol, secret, payload, requestId }), signal, requestId) }
     catch (error) {
       if (signal.aborted) throw signal.reason
       throw new Error(typeof error === 'string' ? error : '桌面版无法连接此接口。')
     }
   } else {
-    const headers = new Headers({ 'Content-Type': 'application/json' })
+    const headers = new Headers({ Accept: 'application/json' })
+    if (!listing) headers.set('Content-Type', 'application/json')
     if (anthropic) {
       headers.set('anthropic-version', '2023-06-01')
       headers.set('anthropic-dangerous-direct-browser-access', 'true')
@@ -112,11 +144,11 @@ export async function requestAiPayload(profile: AiProfile, secret: string, paylo
     } else if (secret) headers.set('Authorization', 'Bearer ' + secret)
     const controller = new AbortController()
     function cancel() { controller.abort() }
-    const timeout = window.setTimeout(cancel, 90_000)
+    const timeout = window.setTimeout(cancel, listing ? 20_000 : 90_000)
     if (signal.aborted) cancel()
     else signal.addEventListener('abort', cancel, { once: true })
     try {
-      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(payload),
+      const response = await fetch(endpoint, { method: listing ? 'GET' : 'POST', headers, body: listing ? undefined : JSON.stringify(payload),
         signal: controller.signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' })
       reply = { status: response.status, body: await readResponse(response) }
     } catch (error) {
@@ -130,7 +162,7 @@ export async function requestAiPayload(profile: AiProfile, secret: string, paylo
     }
   }
   if (signal.aborted) throw signal.reason
-  if (reply.status < 200 || reply.status >= 300) throw new Error(statusMessage(reply.status))
+  if (reply.status < 200 || reply.status >= 300) throw new AiHttpError(reply.status, listing)
   try { return JSON.parse(reply.body) as unknown }
-  catch { throw new Error('服务返回了无法读取的内容。请确认填写的是对话接口。') }
+  catch { throw new Error(listing ? '服务未提供模型列表，可手动填写模型 ID。' : '服务返回了无法读取的内容。请确认填写的是对话接口。') }
 }

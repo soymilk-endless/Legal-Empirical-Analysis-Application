@@ -105,7 +105,11 @@ const formulas = {
     '残差标准误 = √(SSE / df),   F = (SSR / k) / (SSE / df),   p模型 = Pr(Fk,df ≥ F)',
     'SE(β̂ⱼ) = √[(SSE / df) × [(XᵀX)⁻¹]ⱼⱼ]', 'tⱼ = β̂ⱼ / SE(β̂ⱼ),   pⱼ = 2 Pr(Tdf ≥ |tⱼ|)',
     '95% CI = β̂ⱼ ± t₀.₉₇₅,df × SE(β̂ⱼ)',
-  ])],
+  ]), formula('ols-hc3', 'HC3 稳健标准误与诊断', [
+    'G = (XᵀX)⁻¹,   hᵢ = xᵢᵀ G xᵢ,   eᵢ = yᵢ − ŷᵢ',
+    'V(HC3) = G Xᵀ diag[(eᵢ / (1 − hᵢ))²] X G',
+    'SE(HC3)ⱼ = √[V(HC3)ⱼⱼ],   VIFⱼ = 1 / (1 − Rⱼ²)',
+  ], 'xᵢ 为第 i 行转成的列向量。HC3 使用相同的系数和残差自由度进行近似 t 检验。Rⱼ² 来自第 j 个解释变量对其余解释变量的含截距回归。')],
   logistic: [formula('logistic-fit', '事件概率与对数似然', ['ηᵢ = β₀ + Σⱼ βⱼ xᵢⱼ,   pᵢ = 1 / (1 + exp(−ηᵢ))',
     'ℓ(β) = Σᵢ[yᵢ log(pᵢ) + (1 − yᵢ)log(1 − pᵢ)]'],
   '选定事件编码为 1，其余类别编码为 0。系数以最大似然估计。'), formula('logistic-inference', 'Logistic 回归的模型与系数统计量', [

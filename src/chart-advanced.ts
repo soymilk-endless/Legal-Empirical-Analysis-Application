@@ -1,5 +1,5 @@
 import type { DrawingContext } from './chart-drawing'
-import { displayValue, validValue } from './research'
+import { compareLevels, displayValue, validValue } from './research'
 import type { RecordRow, Variable } from './research'
 import { comparisons, composition, distributions } from './chart-comparisons'
 import { flows, networks, tilePosition, tiles } from './chart-networks'
@@ -94,7 +94,7 @@ const renderers = {
 
 export function chartPanels(template: Template, rows: Datum[]) {
   if (template.family === 'tiles' || !template.fields.some(field => field.role === 'panel')) return [['', rows]] as const
-  return [...grouped(rows, row => label(row,'panel'))].sort(([a],[b]) => a.localeCompare(b,'zh-CN',{ numeric:true }))
+  return [...grouped(rows, row => label(row,'panel'))].sort(([a],[b]) => compareLevels(a, b))
 }
 
 export function drawAdvanced(g: DrawingContext, width: number, height: number, title: string, template: Template,

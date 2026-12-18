@@ -11,7 +11,9 @@ const dictionaryMarker = '法学实证分析变量字典 v1'
 const workbookPath = 'xl/workbook.xml'
 const relsPath = 'xl/_rels/workbook.xml.rels'
 type Parts = Record<string, Uint8Array>
-type DictionaryRow = { sheet: string; column: number; variable: Variable }
+type DictionaryRow = {
+  sheet: string; column: number; variable: Variable; unit?: string; synthetic?: boolean; scope?: string
+}
 
 export type WorkbookReference = {
   id: string
@@ -113,7 +115,7 @@ function readDictionary(parts: Parts, sheets: ReturnType<typeof book>['sheets'])
         const address = cell.getAttribute('r')
         if (address && /^[A-Z]+[1-9]\d*$/u.test(address)) cells[columnOf(address)] = value(cell)
       }
-      const [source, index, sourceName, name, type, missing, codes] = cells
+      const [source, index, sourceName, name, type, missing, codes, unit, origin, scope] = cells
       if (!source || !/^\d+$/u.test(index ?? '') || !name || !['number', 'category', 'identifier'].includes(type)) return []
       try {
         const missingValues = JSON.parse(missing)
@@ -121,7 +123,8 @@ function readDictionary(parts: Parts, sheets: ReturnType<typeof book>['sheets'])
         if (!Array.isArray(missingValues) || !missingValues.every(x => typeof x === 'string') || !Array.isArray(labels) ||
           !labels.every(x => x && typeof x.value === 'string' && typeof x.label === 'string')) return []
         const column = Number(index)
-        return [{ sheet: source, column, variable: { id: 'column-' + column, sourceName, name,
+        return [{ sheet: source, column, unit: unit?.trim().slice(0, 30), synthetic: origin === '模拟数据', scope,
+          variable: { id: 'column-' + column, sourceName: sourceName || name, name,
           type: type as Variable['type'], missing: missingValues, codes: labels } }]
       } catch { return [] }
     })
@@ -139,39 +142,45 @@ export function inspectWorkbook(bytes: ArrayBuffer, sheetName: string) {
   const dictionary = readDictionary(parts, sheets)
   const protectedCells = children(document, 'c').filter(cell => child(cell, 'f'))
     .map(cell => cell.getAttribute('r')).filter((address): address is string => !!address)
+  const columns = dictionary.records.filter(row => row.sheet === sheetName)
   return {
-    variables: dictionary.records.filter(row => row.sheet === sheetName).map(row => row.variable),
+    variables: columns.map(row => row.variable), unit: columns.find(row => row.unit)?.unit,
+    synthetic: columns.some(row => row.synthetic),
     dictionarySheet: dictionary.sheet?.name,
     protectedCells,
   }
 }
 
-function standaloneCell(value: Cell, address: string) {
+function standaloneCell(value: Cell, address: string, header = false) {
   if (value === null) return ''
   if (typeof value === 'number') return '<c r="' + address + '"><v>' + value + '</v></c>'
-  return '<c r="' + address + '" t="inlineStr"><is><t xml:space="preserve">' + xml(value) + '</t></is></c>'
+  if (value.length > 32767 || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/u.test(value)) {
+    throw new Error('单元格 ' + address + ' 含有 Excel 无法保存的字符或超过 32,767 个字符。请改用 JSON 或拆分内容。')
+  }
+  return '<c r="' + address + '" t="inlineStr"' + (header ? ' s="1"' : '') + '><is><t xml:space="preserve">' +
+    xml(value).replace(/\r/gu, '&#13;') + '</t></is></c>'
 }
 
-function sheetXml(rows: Cell[][], namespace = mainNamespace, layout = '') {
+function sheetXml(rows: Cell[][], namespace = mainNamespace, layout = '', header = 0, tail = '') {
   return '<worksheet xmlns="' + namespace + '">' + layout + '<sheetData>' + rows.map((row, index) =>
-    '<row r="' + (index + 1) + '">' + row.map((value, column) => standaloneCell(value, excelColumn(column) + (index + 1))).join('') +
+    '<row r="' + (index + 1) + '">' + row.map((value, column) => standaloneCell(value, excelColumn(column) + (index + 1), header === index + 1)).join('') +
       '</row>',
-  ).join('') + '</sheetData></worksheet>'
+  ).join('') + '</sheetData>' + tail + '</worksheet>'
 }
 
-function dictionaryXml(records: DictionaryRow[], namespace = mainNamespace) {
+function dictionaryXml(records: DictionaryRow[], namespace = mainNamespace, styled = false) {
   const layout = '<sheetViews><sheetView workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/>' +
-    '</sheetView></sheetViews><cols>' + [19, 21, 24, 24, 13, 24, 43].map((width, index) =>
+    '</sheetView></sheetViews><cols>' + [24, 21, 24, 24, 13, 24, 43, 16, 16, 24].map((width, index) =>
     '<col min="' + (index + 1) + '" max="' + (index + 1) + '" width="' + width + '" customWidth="1"/>',
   ).join('') + '</cols>'
   return sheetXml([
     [dictionaryMarker],
-    ['数据表', '列索引（从零起算）', '原字段', '变量名称', '类型', '缺失值代码（JSON）', '取值标签（JSON）'],
-    ...records.map(({ sheet, column, variable }) => [
+    ['数据表', '列索引（从零起算）', '原字段', '变量名称', '类型', '缺失值代码（JSON）', '取值标签（JSON）', '数据单位', '数据性质', '导出范围'],
+    ...records.map(({ sheet, column, variable, unit, synthetic, scope }) => [
       sheet, column, variable.sourceName, variable.name, variable.type,
-      JSON.stringify(variable.missing), JSON.stringify(variable.codes),
+      JSON.stringify(variable.missing), JSON.stringify(variable.codes), unit || null, synthetic ? '模拟数据' : null, scope || null,
     ]),
-  ], namespace, layout)
+  ], namespace, layout, styled ? 2 : 0)
 }
 
 function appendDictionary(parts: Parts, source: ReturnType<typeof book>) {
@@ -428,7 +437,9 @@ export function rebuildWorkbook(original: ArrayBuffer, data: Dataset, reference:
   if (reference.dictionaryChanged) {
     const existing = readDictionary(parts, source.sheets)
     const records = existing.records.filter(record => record.sheet !== reference.sheet)
-    for (const [column, variable] of data.variables.entries()) records.push({ sheet: reference.sheet, column, variable })
+    const scope = existing.records.find(record => record.sheet === reference.sheet)?.scope
+    for (const [column, variable] of data.variables.entries()) records.push({ sheet: reference.sheet, column, variable,
+      unit: data.unit, synthetic: data.synthetic, scope })
     const path = existing.sheet?.path ?? appendDictionary(parts, source)
     parts[path] = strToU8(dictionaryXml(records, source.workbook.documentElement.namespaceURI ?? mainNamespace))
   }
@@ -436,30 +447,96 @@ export function rebuildWorkbook(original: ArrayBuffer, data: Dataset, reference:
   return pack(parts)
 }
 
-export function newWorkbook(data: Dataset) {
-  const records = [['数据', 1], [dictionaryTitle, 2]] as const
-  const namespaces = '<workbook xmlns="' + mainNamespace + '" xmlns:r="' + officeRels + '"><sheets>'
+export type ExportSheet = Pick<Dataset, 'unit' | 'synthetic' | 'variables' | 'records'> & { name: string; scope?: string }
+
+const sheetKey = (value: string) => value.normalize('NFKC').toLowerCase()
+function shortName(name: string, max: number) {
+  return name.slice(0, max).replace(/[\uD800-\uDBFF]$/u, '').replace(/['\s]+$/u, '')
+}
+
+// Excel limits sheet titles to 31 characters and reserves History. Keep the dictionary distinct.
+export function workbookNames(names: string[]) {
+  const used = new Set([sheetKey(dictionaryTitle), 'history'])
+  return names.map((input, i) => {
+    const base = input.replace(/[\x00-\x1f\ufffe\uffff\\/?*:[\]]/gu, '_').trim().replace(/^['\s]+|['\s]+$/gu, '') || '工作表 ' + (i + 1)
+    let candidate = shortName(base, 31)
+    for (let n = 2; used.has(sheetKey(candidate)); n++) {
+      const suffix = ' (' + n + ')'
+      candidate = shortName(base, 31 - suffix.length) + suffix
+    }
+    used.add(sheetKey(candidate))
+    return candidate
+  })
+}
+
+const styles = '<styleSheet xmlns="' + mainNamespace + '">' +
+  '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>' +
+  '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>' +
+  '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+  '<fill><patternFill patternType="solid"><fgColor rgb="FF176553"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+  '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+  '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
+  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+
+function dataXml({ variables, records }: ExportSheet) {
+  const width = (value: string) => [...value.slice(0, 80)].reduce((sum, char) => sum + (char.charCodeAt(0) < 128 ? 1 : 2), 0)
+  const preview = records.slice(0, 100)
+  const cols = variables.map((v, i) => {
+    const longest = Math.max(width(v.name) + 6, ...preview.map(r => width(String(r.values[v.id] ?? '')) + 2))
+    const size = Math.min(54, Math.max(12, longest))
+    return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + size + '" customWidth="1"/>'
+  })
+  const layout = '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
+    '</sheetView></sheetViews><cols>' + cols.join('') + '</cols>'
+  const filter = '<autoFilter ref="A1:' + excelColumn(variables.length - 1) + (records.length + 1) + '"/>'
+  return sheetXml([variables.map(v => v.name), ...records.map(row => variables.map(v => row.values[v.id] ?? null))],
+    mainNamespace, layout, 1, filter)
+}
+
+// Build a fresh workbook from the chosen rows. Never copy source files, macros, hidden sheets or formula references.
+export function workbookFromSheets(sheets: ExportSheet[]) {
+  if (!sheets.length) throw new Error('请至少选择一张工作表。')
+  const names = workbookNames(sheets.map(sheet => sheet.name))
+  const records = [...names, dictionaryTitle].map((name, i) => ({ name, index: i + 1 }))
   const extension = 'application/vnd.openxmlformats-officedocument.spreadsheetml.'
-  const { variables } = data
-  const sheet1 = sheetXml([variables.map(variable => variable.name),
-    ...data.records.map(row => variables.map(variable => row.values[variable.id] ?? null))])
-  const parts = {
-    '[Content_Types].xml': '<Types xmlns="' + contentNamespace +
+  const parts: Parts = {
+    '[Content_Types].xml': strToU8('<Types xmlns="' + contentNamespace +
       '"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' +
-      extension + 'sheet.main+xml"/>' + records.map(([, index]) =>
-        '<Override PartName="/xl/worksheets/sheet' + index + '.xml" ContentType="' + extension + 'worksheet+xml"/>',
-      ).join('') + '</Types>',
-    '_rels/.rels': '<Relationships xmlns="' + packageRels + '"><Relationship Id="rId1" Type="' + officeRels +
-      '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    [workbookPath]: namespaces + records.map(([name, index]) =>
-      '<sheet name="' + name + '" sheetId="' + index + '" r:id="rId' + index + '"/>',
-    ).join('') + '</sheets></workbook>',
-    [relsPath]: '<Relationships xmlns="' + packageRels + '">' + records.map(([, index]) =>
-      '<Relationship Id="rId' + index + '" Type="' + officeRels + '/worksheet" Target="worksheets/sheet' + index + '.xml"/>',
-    ).join('') + '</Relationships>',
-    'xl/worksheets/sheet1.xml': sheet1,
-    'xl/worksheets/sheet2.xml': dictionaryXml(variables.map((variable, column) => ({ sheet: '数据', column, variable }))),
+      extension + 'sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="' + extension + 'styles+xml"/>' +
+      records.map(({ index }) => '<Override PartName="/xl/worksheets/sheet' + index + '.xml" ContentType="' +
+        extension + 'worksheet+xml"/>').join('') + '</Types>'),
+    '_rels/.rels': strToU8('<Relationships xmlns="' + packageRels + '"><Relationship Id="rId1" Type="' + officeRels +
+      '/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+    [workbookPath]: strToU8('<workbook xmlns="' + mainNamespace + '" xmlns:r="' + officeRels + '"><sheets>' +
+      records.map(({ name, index }) => '<sheet name="' + xml(name) + '" sheetId="' + index + '" r:id="rId' + index + '"/>'
+      ).join('') + '</sheets></workbook>'),
+    [relsPath]: strToU8('<Relationships xmlns="' + packageRels + '">' + records.map(({ index }) =>
+      '<Relationship Id="rId' + index + '" Type="' + officeRels + '/worksheet" Target="worksheets/sheet' + index + '.xml"/>'
+    ).join('') + '<Relationship Id="rStyles" Type="' + officeRels + '/styles" Target="styles.xml"/></Relationships>'),
+    'xl/styles.xml': strToU8(styles),
   }
-  return pack(Object.fromEntries(Object.entries(parts).map(([path, value]) => [path, strToU8(value)])))
+  const dictionary: DictionaryRow[] = []
+  let size = 0
+  for (const [i, sheet] of sheets.entries()) {
+    if (!sheet.variables.length || !sheet.records.length) throw new Error('工作表没有可导出的记录。')
+    for (const [column, variable] of sheet.variables.entries()) {
+      dictionary.push({ sheet: names[i], column, variable, unit: sheet.unit, synthetic: sheet.synthetic, scope: sheet.scope })
+    }
+    const bytes = strToU8(dataXml(sheet))
+    size += bytes.byteLength
+    if (size > 160 * 1024 * 1024) throw new Error('工作簿内容超过 160 MB，请分批导出。')
+    parts['xl/worksheets/sheet' + (i + 1) + '.xml'] = bytes
+  }
+  parts['xl/worksheets/sheet' + records.length + '.xml'] = strToU8(dictionaryXml(dictionary, mainNamespace, true))
+  if (Object.values(parts).reduce((sum, bytes) => sum + bytes.byteLength, 0) > 160 * 1024 * 1024) {
+    throw new Error('工作簿内容超过 160 MB，请分批导出。')
+  }
+  return pack(parts)
+}
+
+export function newWorkbook(data: Dataset) {
+  return workbookFromSheets([{ ...data, name: '数据' }])
 }

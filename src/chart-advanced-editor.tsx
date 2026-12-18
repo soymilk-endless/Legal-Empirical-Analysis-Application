@@ -1,8 +1,11 @@
+import { useTranslation } from './interface-language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { chartPanels, compatibleField, drawAdvanced, frameRows, prepareChart } from './chart-advanced'
 import type { Bindings } from './chart-advanced'
 import type { ChartPainter } from './chart-drawing'
+import { SaveChart } from './chart-saved'
+import type { ChartSave, ChartSpec } from './chart-view'
 import { ChartExport } from './chart-export'
 import { ChartSketch, GuidedChart, GuidedSetting, guideFor, guideForField } from './chart-guide'
 import { advancedAdvice } from './chart-advice'
@@ -19,20 +22,23 @@ import type { Dataset, RecordRow } from './research'
 const emptyImages = new Map<string, HTMLImageElement>()
 const frameDelay = 750
 
-export function AdvancedChartEditor({ name, template, data, sample, openData }: {
+export function AdvancedChartEditor({ name, template, data, sample, openData, save }: {
+  save: ChartSave
   name: string; template: Template; data: Dataset | null; sample: RecordRow[]; openData: () => void
 }) {
-  const [selections, setSelections] = useState<Partial<Record<Role, string>>>({})
-  const [title, setTitle] = useState('')
-  const [focus, setFocus] = useState('')
-  const [filter, setFilter] = useState('')
-  const [position, setPosition] = useState(0)
+  const t = useTranslation()
+  const previous = save.view?.controls
+  const [selections, setSelections] = useState<Partial<Record<Role, string>>>(save.view?.fields ?? {})
+  const [title, setTitle] = useState(save.view?.title ?? '')
+  const [focus, setFocus] = useState(previous?.focus ?? '')
+  const [filter, setFilter] = useState(previous?.filter ?? '')
+  const [position, setPosition] = useState<number>()
   const [playing, setPlaying] = useState(false)
-  const [facet, setFacet] = useState<string>()
-  const [cutX, setCutX] = useState('')
-  const [cutY, setCutY] = useState('')
-  const [baseline, setBaseline] = useState('')
-  const [windowSize, setWindowSize] = useState(3)
+  const [facet, setFacet] = useState(previous?.facet)
+  const [cutX, setCutX] = useState(previous?.cutX ?? '')
+  const [cutY, setCutY] = useState(previous?.cutY ?? '')
+  const [baseline, setBaseline] = useState(previous?.baseline ?? '')
+  const [windowSize, setWindowSize] = useState(previous?.windowSize ?? 3)
   const [images, setImages] = useState(emptyImages)
   const [imageStatus, setImageStatus] = useState('')
   const [activeGuide, setActiveGuide] = useState<GuideRole>()
@@ -51,7 +57,8 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
   }, [data?.variables, selections, template.fields])
   const { rows, omitted, invalid, error, frames = [], filters = [] } = useMemo(() =>
     prepareChart(template, sample, bindings), [template, sample, bindings])
-  const activePosition = Math.min(position, Math.max(0, frames.length - 1))
+  const initialFrame = previous?.period === undefined ? 0 : Math.max(0, frames.indexOf(previous.period))
+  const activePosition = Math.min(position ?? initialFrame, Math.max(0, frames.length - 1))
   const period = frames[activePosition]
   const activeFilter = filters.includes(filter) ? filter : ''
   const filtered = useMemo(() => frameRows(rows, period, activeFilter), [rows, period, activeFilter])
@@ -77,6 +84,11 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
   const chartTitle = title.trim() || name
   const exportTitle = [facetName && `${activePage + 1} ${facetName}`, chartTitle,
     period === undefined ? '' : short(period), activeFilter].filter(Boolean).join(' - ')
+  const current: ChartSpec = {
+    template: name, title: chartTitle,
+    fields: Object.fromEntries(Object.entries(bindings).map(([role, v]) => [role, v.id])),
+    controls: { focus, filter: activeFilter, period, facet: facetName, cutX, cutY, baseline, windowSize },
+  }
   const note = [period === undefined ? '' : `时期 ${short(period)}`, activeFilter && `筛选 ${activeFilter}`,
     focus && `${controls.includes('search') ? '搜索' : '高亮'} ${focus}`].filter(Boolean).join(' · ')
 
@@ -96,13 +108,14 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
 
   useEffect(() => {
     if (!playing || frames.length < 2) return
-    const timer = window.setInterval(() => setPosition(active => (active + 1) % frames.length), frameDelay)
+    const timer = window.setInterval(() => setPosition(active => ((active ?? initialFrame) + 1) % frames.length), frameDelay)
     return () => window.clearInterval(timer)
-  }, [playing, frames.length])
+  }, [playing, frames.length, initialFrame])
 
   const paint = useMemo<ChartPainter>(() => (ctx, width, height) =>
-    drawAdvanced(ctx, width, height, chartTitle, template, options, panel ? [panel] : [], global, note),
-    [chartTitle, template, options, panel, global, note])
+    drawAdvanced(ctx, width, height, (data?.synthetic ? t('模拟数据') + ' · ' : '') + chartTitle,
+      template, options, panel ? [panel] : [], global, note),
+    [chartTitle, template, options, panel, global, note, data?.synthetic, t])
 
   function moveTo(index: number) {
     if (panels[index]) setFacet(panels[index][0])
@@ -139,10 +152,10 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
 
   return <div className="chart-editor-grid chart-editor-advanced">
     <section className="panel chart-config">
-      <div className="panel-header"><h2><TechnicalText text={name} />设置</h2></div>
+      <div className="panel-header"><h2><TechnicalText text={name} />{t('设置')}</h2></div>
       <div className="panel-body form-stack">
         <GuidedSetting guide={controlsGuides.title} active={activeGuide} activate={setActiveGuide}>{hint =>
-          <input aria-label="图表标题" aria-describedby={hint} value={title} maxLength={120} placeholder={name}
+          <input aria-label={t('图表标题')} aria-describedby={hint} value={title} maxLength={120} placeholder={name}
             onChange={event => setTitle(event.target.value)} />}</GuidedSetting>
         {template.fields.map((field, index) => {
           const candidates = data?.variables.filter(variable => compatibleField(variable,field)) ?? []
@@ -152,25 +165,25 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
               setSelections(current => ({ ...current, [field.role]: event.target.value }))
               setFilter(''); setFocus(''); setPosition(0); setFacet(undefined); setPlaying(false)
             }}>
-            <option value="">{candidates.length ? field.optional ? '留空' : '请选择字段' : '暂无可用字段'}</option>
+            <option value="">{candidates.length ? field.optional ? t('留空') : t('请选择字段') : t('暂无可用字段')}</option>
             {candidates.map(variable => <option value={variable.id} key={variable.id}>{variable.name}</option>)}
           </select>}</GuidedSetting>
         })}
         {controls.includes('filter') && <GuidedSetting guide={controlsGuides.filter} active={activeGuide} activate={setActiveGuide}>{hint =>
-          <select aria-label="筛选取值" aria-describedby={hint} value={activeFilter} disabled={!filters.length} onChange={event => {
+          <select aria-label={t('筛选取值')} aria-describedby={hint} value={activeFilter} disabled={!filters.length} onChange={event => {
           setFilter(event.target.value)
           setFacet(undefined)
         }}>
-          <option value="">全部数据</option>
+          <option value="">{t('全部数据')}</option>
           {filters.map(item => <option key={item} value={item}>{item}</option>)}
         </select>}</GuidedSetting>}
         {controls.includes('search') && <GuidedSetting guide={controlsGuides.focus} active={activeGuide} activate={setActiveGuide}>{hint =>
-          <input type="search" aria-label="查找序列或观测" aria-describedby={hint} value={focus}
-            placeholder="输入名称" onChange={event => setFocus(event.target.value)} />}</GuidedSetting>}
+          <input type="search" aria-label={t('查找序列或观测')} aria-describedby={hint} value={focus}
+            placeholder={t('输入名称')} onChange={event => setFocus(event.target.value)} />}</GuidedSetting>}
         {controls.includes('highlight') && <GuidedSetting guide={controlsGuides.focus} active={activeGuide} activate={setActiveGuide}>{hint =>
-          <select aria-label="高亮对象" aria-describedby={hint} value={focusChoices.includes(focus) ? focus : ''}
+          <select aria-label={t('高亮对象')} aria-describedby={hint} value={focusChoices.includes(focus) ? focus : ''}
           disabled={!focusChoices.length} onChange={event => setFocus(event.target.value)}>
-          <option value="">全部显示</option>
+          <option value="">{t('全部显示')}</option>
           {focusChoices.map(item => <option key={item} value={item}>{item}</option>)}
         </select>}</GuidedSetting>}
         {controls.includes('cutoffs') && <>
@@ -180,12 +193,12 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
         {controls.includes('baseline') && numericControl('baseline', baseline, setBaseline,
           template.family === 'heat' ? '留空使用均值' : '留空使用 0')}
         {controls.includes('window') && <GuidedSetting guide={controlsGuides.window} active={activeGuide} activate={setActiveGuide}>{hint =>
-          <input type="number" aria-label="移动平均窗口" aria-describedby={hint} min={1} step={1} value={windowSize}
+          <input type="number" aria-label={t('移动平均窗口')} aria-describedby={hint} min={1} step={1} value={windowSize}
             onChange={event => setWindowSize(Math.max(1, Math.trunc(event.target.valueAsNumber || 1)))} />}</GuidedSetting>}
         {hasImage && <div className="form-stack">
-          <label>载入本地图片<input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.avif"
+          <label>{t('载入本地图片')}<input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.avif"
             onChange={event => { void loadImages(event.target.files); event.target.value = '' }} /></label>
-          <p className="muted">按文件名匹配图片。未匹配的点显示名称缩写。</p>
+          <p className="muted">{t('按文件名匹配图片。未匹配的点显示名称缩写。')}</p>
           {imageStatus && <p role="status" className="muted">{imageStatus}</p>}
         </div>}
       </div>
@@ -194,28 +207,31 @@ export function AdvancedChartEditor({ name, template, data, sample, openData }: 
       <div className="panel-header wrap">
         {frames.length > 0 && <div className="actions wrap">
             <button type="button" className="button secondary" disabled={frames.length < 2}
-              onClick={() => setPlaying(value => !value)}>{playing ? '暂停' : '播放'}</button>
-            <label className="actions wrap"><span><TechnicalText text="时间帧" passive /> {period === undefined ? '' : short(period)}</span>
-              <input type="range" aria-label="时间帧" min={0} max={frames.length - 1} value={activePosition}
+              onClick={() => setPlaying(value => !value)}>{playing ? t('暂停') : t('播放')}</button>
+            <label className="actions wrap"><span><TechnicalText text={t('时间帧')} passive /> {period === undefined ? '' : short(period)}</span>
+              <input type="range" aria-label={t('时间帧')} min={0} max={frames.length - 1} value={activePosition}
                 disabled={frames.length < 2} onChange={event => { setPosition(event.target.valueAsNumber); setPlaying(false) }} />
             </label>
         </div>}
-        {multiPage && <div className="chart-facet-pager" role="group" aria-label="分面翻页">
-          <button type="button" className="icon-button" aria-label="上一幅图" disabled={activePage === 0}
+        {multiPage && <div className="chart-facet-pager" role="group" aria-label={t('分面翻页')}>
+          <button type="button" className="icon-button" aria-label={t('上一幅图')} disabled={activePage === 0}
             onClick={() => moveTo(activePage - 1)}><ChevronLeft size={20} aria-hidden="true" /></button>
-          <select aria-label="选择分面" value={activePage} onChange={event => moveTo(Number(event.target.value))}>
+          <select aria-label={t('选择分面')} value={activePage} onChange={event => moveTo(Number(event.target.value))}>
             {panels.map(([name], index) => <option key={name} value={index}>{name}</option>)}
           </select>
           <span role="status" aria-label={`第 ${activePage + 1} 幅，共 ${panels.length} 幅`}>{activePage + 1} / {panels.length}</span>
-          <button type="button" className="icon-button" aria-label="下一幅图" disabled={activePage === panels.length - 1}
+          <button type="button" className="icon-button" aria-label={t('下一幅图')} disabled={activePage === panels.length - 1}
             onClick={() => moveTo(activePage + 1)}><ChevronRight size={20} aria-hidden="true" /></button>
         </div>}
-        <ChartExport canvas={canvas} title={exportTitle} paint={paint} currentPage={multiPage} />
+        <div className="actions wrap">
+          <SaveChart context={save} spec={current} />
+          <ChartExport canvas={canvas} title={exportTitle} paint={paint} currentPage={multiPage} />
+        </div>
       </div>
       <GuidedChart canvas={canvas} paint={paint} title={[chartTitle, facetName].filter(Boolean).join(' · ')} guide={guide} mode="advanced" />
       <figcaption><div className="table-note">
         {multiPage && `本幅 ${numberText(panel[1].length)} 条 · `}
-        <TechnicalText text={multiPage ? '各分面合计' : '参与绘图'} /> {numberText(filtered.length)} 条
+        <TechnicalText text={multiPage ? t('各分面合计') : t('参与绘图')} /> {numberText(filtered.length)} 条
         <TechnicalText text={' · 样本中缺失或无贡献 '} />{numberText(omitted)} 条
         {!!invalid && ` · 样本中与图形要求不符 ${numberText(invalid)} 条`}
       </div>{advice}</figcaption>

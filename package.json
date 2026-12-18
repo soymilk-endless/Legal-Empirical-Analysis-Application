@@ -1,6 +1,6 @@
 {
   "name": "legal-empirical-workbench",
-  "version": "0.1.35",
+  "version": "0.1.48",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,6 +27,8 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.62.1",
     "typescript": "~5.9.3",
     "vite": "^7.2.0"
   },

@@ -1,3 +1,4 @@
+import { markerBounds, markerCanvas } from './chart-marker'
 import type { ChartPainter, DrawingContext } from './chart-drawing'
 
 type State = {
@@ -137,18 +138,13 @@ class SvgDrawing implements DrawingContext {
   drawImage(image: HTMLImageElement, x: number, y: number, width: number, height: number) {
     let id = this.images.get(image)
     if (!id) {
-      const scratch = document.createElement('canvas')
-      const ratio = Math.min(1, 512 / Math.max(image.naturalWidth, image.naturalHeight))
-      scratch.width = Math.max(1, Math.round(image.naturalWidth * ratio))
-      scratch.height = Math.max(1, Math.round(image.naturalHeight * ratio))
-      const ctx = scratch.getContext('2d')
-      if (!ctx) throw new Error('无法读取图表图片。')
-      ctx.drawImage(image,0,0,scratch.width,scratch.height)
+      const {canvas:scratch} = markerCanvas(image)
       id = `chart-image-${this.definitions.length}`
       this.images.set(image,id)
       this.definitions.push(`<image id="${id}" width="1" height="1" preserveAspectRatio="none" xlink:href="${scratch.toDataURL()}"/>`)
     }
-    this.add(`<use xlink:href="#${id}" transform="translate(${coords(x,y)}) scale(${coords(width,height)})" opacity="${number(this.globalAlpha)}"/>`)
+    const marker = markerBounds(x,y,width,height)
+    this.add(`<use xlink:href="#${id}" transform="translate(${coords(marker.x,marker.y)}) scale(${coords(marker.size,marker.size)})" opacity="${number(this.globalAlpha)}"/>`)
   }
 
   serialize(width: number, height: number, title: string) {

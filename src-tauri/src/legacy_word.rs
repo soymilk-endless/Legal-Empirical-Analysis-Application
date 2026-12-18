@@ -49,3 +49,20 @@ fn extract_word(bytes: &[u8]) -> Result<String, String> {
     String::from_utf8(text).map_err(|_| CONVERSION_ERROR.into())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_chinese_text_from_legacy_word() {
+        let text = "模拟区人民法院\n刑事判决书\n判决如下：\n被告人甲某无罪。";
+        let mut writer = Command::new("/usr/bin/textutil")
+            .args(["-convert", "doc", "-format", "txt", "-inputencoding", "UTF-8", "-stdin", "-stdout"])
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        writer.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        let word = writer.wait_with_output().unwrap();
+        assert!(word.status.success());
+        assert!(word.stdout.starts_with(&WORD_SIGNATURE));
+        assert_eq!(extract_word(&word.stdout).unwrap().trim(), text);
+    }
+}

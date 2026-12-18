@@ -5,16 +5,16 @@ import { makeId } from './research'
 import { localDatabase, localTransaction } from './local-database'
 
 export type Counts = { pending: number; passed: number; review: number; outside: number; failed: number; duplicate: number; excluded?: number }
-export type Batch = { id: string; label: string; createdAt: number; total: number; counts: Counts; excerptCount?: number }
+export type Batch = { id: string; label: string; createdAt: number; total: number; revision?: number; counts: Counts; excerptCount?: number }
 type SourceEntry = { batchId: string; number: number; path: string; name: string; size: number; modified: number; attempt: number }
 export type ReadyRow = SourceEntry & {
-  status: 'ready'; analysis: DocumentAnalysis; manual?: { detail: CriminalDetail; modifiedAt: number }
+  status: 'ready'; analysis: DocumentAnalysis; sourceDigest?: string; manual?: { detail: CriminalDetail; modifiedAt: number }
 }
 export type BatchRow = ReadyRow
   | SourceEntry & { status: 'pending' | 'excluded' }
   | SourceEntry & { status: 'failed'; message: string }
   | SourceEntry & { status: 'duplicate'; canonical: number }
-export type Completed = { status: 'ready'; analysis: DocumentAnalysis } | { status: 'failed'; message: string }
+export type Completed = { status: 'ready'; analysis: DocumentAnalysis; sourceDigest?: string } | { status: 'failed'; message: string }
 
 const stepSize = 250
 const activeBatches = new Set<string>()
@@ -117,6 +117,18 @@ export async function createBatch(label: string) {
   })
 }
 
+async function saveBatch(store: IDBObjectStore, batch: Batch) {
+  batch.revision = (batch.revision ?? 0) + 1
+  await result(store.put(batch))
+}
+
+export async function checkBatchVersion(input: Batch) {
+  const batch = await localTransaction<Batch | undefined>(await database(), 'batches', 'readonly', store => store.get(input.id))
+  if (!batch || batch.total !== input.total || batch.revision !== input.revision) {
+    throw new Error('批次已更新，请刷新批次后再导出或导入项目。')
+  }
+}
+
 export async function addBatchFiles(batchId: string, files: DocumentInput[]) {
   let updated: Batch | undefined
   let attached = 0
@@ -136,7 +148,7 @@ export async function addBatchFiles(batchId: string, files: DocumentInput[]) {
         batch.counts.pending++
         await result(rows.add({ ...entry, bucket: 'pending' }))
       }
-      await result(batches.put(batch))
+      await saveBatch(batches, batch)
       return { batch, matched }
     })
     updated = chunk.batch
@@ -187,7 +199,7 @@ export function currentDetail(row: ReadyRow) {
   return row.manual?.detail ?? row.analysis.criminal
 }
 
-function countKey(row: BatchRow): keyof Counts {
+export function countKey(row: BatchRow): keyof Counts {
   if (row.status !== 'ready') return row.status
   const detail = currentDetail(row)
   if (detail.state === '范围外') return 'outside'
@@ -198,7 +210,9 @@ export async function commitBatchRow(source: BatchRow, completed: Completed) {
   return write(async (batches, rows) => {
     const batch: Batch = await result(batches.get(source.batchId))
     const old: BatchRow | undefined = await result(rows.get([source.batchId, source.number]))
-    if (!old || old.attempt !== source.attempt || (old.status !== 'pending' && old.status !== 'failed')) return batch
+    if (!batch || !old || old.attempt !== source.attempt || (old.status !== 'pending' && old.status !== 'failed')) {
+      throw new Error('文书记录已变化，请重新打开批次。')
+    }
     const entry = { batchId: old.batchId, number: old.number, path: old.path, name: old.name, size: old.size,
       modified: old.modified, attempt: old.attempt + 1 }
     const next: BatchRow = { ...entry, ...completed }
@@ -206,12 +220,12 @@ export async function commitBatchRow(source: BatchRow, completed: Completed) {
     applyCount(batch, next, 1)
     if (next.status === 'ready' && next.analysis.judgment.extract) batch.excerptCount = (batch.excerptCount ?? 0) + 1
     await result(rows.put({ ...next, bucket: countKey(next) }))
-    await result(batches.put(batch))
+    await saveBatch(batches, batch)
     return batch
   })
 }
 
-export async function refreshBatchExtraction(row: ReadyRow, judgment: DocumentAnalysis['judgment']) {
+export async function refreshBatchExtraction(row: ReadyRow, judgment: DocumentAnalysis['judgment'], sourceDigest?: string) {
   return write(async (batches, rows) => {
     const batch: Batch | undefined = await result(batches.get(row.batchId))
     const previous: BatchRow | undefined = await result(rows.get([row.batchId, row.number]))
@@ -219,12 +233,10 @@ export async function refreshBatchExtraction(row: ReadyRow, judgment: DocumentAn
         previous.manual?.modifiedAt !== row.manual?.modifiedAt) {
       throw new Error('文书记录已变化，请重新打开批次。')
     }
-    const updated = { ...previous, attempt: previous.attempt + 1, analysis: { ...previous.analysis, judgment } }
+    const updated = { ...previous, sourceDigest: sourceDigest ?? previous.sourceDigest, attempt: previous.attempt + 1, analysis: { ...previous.analysis, judgment } }
     await result(rows.put({ ...updated, bucket: countKey(updated) }))
-    if (!previous.analysis.judgment.extract && judgment.extract) {
-      batch.excerptCount = (batch.excerptCount ?? 0) + 1
-      await result(batches.put(batch))
-    }
+    if (!previous.analysis.judgment.extract && judgment.extract) batch.excerptCount = (batch.excerptCount ?? 0) + 1
+    await saveBatch(batches, batch)
     return batch
   })
 }
@@ -239,13 +251,14 @@ export async function toggleBatchExclusion(row: BatchRow) {
     const batch: Batch = await result(batches.get(row.batchId))
     const previous: BatchRow = await result(rows.get([row.batchId, row.number]))
     if (!batch || !previous) throw new Error('此批次或文书已不存在。')
+    if (previous.attempt !== row.attempt || previous.status !== row.status) throw new Error('文书记录已变化，请重新打开批次。')
     if (previous.status !== 'pending' && previous.status !== 'excluded') return batch
     const status = previous.status === 'pending' ? 'excluded' : 'pending'
     const updated: BatchRow = { ...previous, status, attempt: previous.attempt + 1 }
     applyCount(batch, previous, -1)
     applyCount(batch, updated, 1)
     await result(rows.put({ ...updated, bucket: status }))
-    await result(batches.put(batch))
+    await saveBatch(batches, batch)
     return batch
   })
 }
@@ -253,16 +266,16 @@ export async function toggleBatchExclusion(row: BatchRow) {
 export async function saveReview(row: ReadyRow, detail: CriminalDetail) {
   return write(async (batches, rows) => {
     const batch: Batch = await result(batches.get(row.batchId))
-    const previous: ReadyRow = await result(rows.get([row.batchId, row.number]))
-    if (!batch || !previous) throw new Error('此批次或文书已不存在。')
+    const previous: BatchRow | undefined = await result(rows.get([row.batchId, row.number]))
+    if (!batch || previous?.status !== 'ready') throw new Error('此批次或文书已不存在。')
     if (previous.attempt !== row.attempt || previous.manual?.modifiedAt !== row.manual?.modifiedAt) {
       throw new Error('此文书已有新的复核记录，请重新打开后再修改。')
     }
-    const updated: ReadyRow = { ...previous, manual: { detail, modifiedAt: Date.now() } }
+    const updated: ReadyRow = { ...previous, manual: { detail, modifiedAt: Math.max(Date.now(), (previous.manual?.modifiedAt ?? 0) + 1) } }
     applyCount(batch, previous, -1)
     applyCount(batch, updated, 1)
     await result(rows.put({ ...updated, bucket: countKey(updated) }))
-    await result(batches.put(batch))
+    await saveBatch(batches, batch)
     return { batch, row: updated }
   })
 }

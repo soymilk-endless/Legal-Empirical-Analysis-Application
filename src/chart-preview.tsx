@@ -4,11 +4,11 @@ import type { RefObject } from 'react'
 import { axisNumber, between, extent, fraction } from './chart-data'
 import type { ChartPlot } from './chart-data'
 
-const palette = ['#b28236', '#786044', '#354c5a', '#cfad66', '#71917e', '#8e6a7b', '#596f92', '#a86546', '#a19362', '#706e6a']
-const ink = '#31291f'
-const muted = '#685f51'
-const grid = '#e6e0d4'
-const accent = '#a77525'
+const palette = ['#217567', '#d49a41', '#426697', '#ad5268', '#789a4f', '#7d5a98', '#539da7', '#ba7246', '#76859a', '#666457']
+const ink = '#20362f'
+const muted = '#425f55'
+const grid = '#dbe6e1'
+const accent = '#175e51'
 const font = 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
 
 function text(ctx: DrawingContext, value: string, x: number, y: number, width: number, align: CanvasTextAlign = 'left') {
@@ -92,7 +92,7 @@ export function plotChart(ctx: DrawingContext, width: number, height: number, pl
     return
   }
 
-  const left = compact ? 43 : 62, right = width - (compact ? 19 : 30), top = compact ? 23 : 73, bottom = height - (compact ? 31 : 52)
+  const left = compact ? 43 : 62, right = width - (compact ? 19 : 30), top = compact ? 29 : 73, bottom = height - (compact ? 31 : 52)
   function xAxis(min: number, max: number, observed?: number[]) {
     const x = (value: number) => left + fraction(value, min, max) * (right - left)
     ctx.strokeStyle = grid
@@ -139,7 +139,7 @@ export function plotChart(ctx: DrawingContext, width: number, height: number, pl
     ctx.lineWidth = 1.5
     stroke(ctx, [x(plot.low), y, x(plot.high), y])
     for (const whisker of [plot.low, plot.high]) stroke(ctx, [x(whisker), y - 13, x(whisker), y + 13])
-    ctx.fillStyle = '#f2dfad'
+    ctx.fillStyle = '#c2e0d5'
     const boxWidth = Math.max(1, x(plot.q3) - x(plot.q1))
     ctx.fillRect(x(plot.q1), y - 27, boxWidth, 54)
     ctx.strokeRect(x(plot.q1), y - 27, boxWidth, 54)
@@ -160,8 +160,17 @@ export function plotChart(ctx: DrawingContext, width: number, height: number, pl
       stroke(ctx, plot.points.flatMap(([a, b]) => [x(a), y(b)]))
       ctx.lineWidth = 1
     }
-    ctx.fillStyle = plot.type === 'scatter' ? '#a7752580' : accent
-    for (const [a, b] of plot.points) ctx.fillRect(x(a) - 2, y(b) - 2, 4, 4)
+    ctx.fillStyle = plot.type === 'scatter' ? '#187361aa' : accent
+    const radius = compact ? 2.5 : 3.3
+    for (const [a, b] of plot.points) {
+      if (plot.points.length > 2500) {
+        ctx.fillRect(x(a) - 1.5, y(b) - 1.5, 3, 3)
+        continue
+      }
+      ctx.beginPath()
+      ctx.arc(x(a), y(b), radius, 0, 2 * Math.PI)
+      ctx.fill()
+    }
   }
 }
 

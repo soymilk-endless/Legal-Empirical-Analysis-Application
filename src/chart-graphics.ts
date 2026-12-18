@@ -1,3 +1,4 @@
+import { compareLevels } from './research'
 import type { DrawingContext } from './chart-drawing'
 import { axisNumber, extent, fraction } from './chart-data'
 import type { Role } from './chart-templates'
@@ -24,7 +25,7 @@ export const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 export const largest = (values: number[], floor = 0) => values.reduce((max, value) => Math.max(max, value), floor)
 export const mean = (values: number[]) => values.length ? sum(values.map(v => v / values.length)) : 0
 export const compare = (a: Value, b: Value) => typeof a === 'number' && typeof b === 'number' ? a - b :
-  String(a).localeCompare(String(b), 'zh-CN', { numeric: true })
+  compareLevels(String(a), String(b))
 export const levels = (rows: Datum[], role: Role) => [...new Set(rows.map(row => value(row, role)))].sort(compare)
 export const short = (v: Value) => typeof v === 'number' ? axisNumber(v) : v
 export const key = (...names: Value[]) => JSON.stringify(names)

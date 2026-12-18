@@ -1,3 +1,6 @@
+import { DirectionPicker } from './direction-picker'
+import type { ProjectDirection } from './project-direction'
+import { useTranslation } from './interface-language'
 import { useEffect, useState } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
 import { dataFileExtension, importDataset, previewDataFile, readFile } from './files'
@@ -9,7 +12,7 @@ import { Modal, errorMessage } from './ui'
 export type PreparedWorksheet = { data: Dataset; source?: SourceSnapshot }
 export type PreprocessInput = { files: File[] } | { data: Dataset }
 
-type DraftSheet = { id: number; file: FilePreview; title: string; header: number; use: boolean }
+type DraftSheet = { id: number; file: FilePreview; title: string; header: number; use: boolean; unit: string }
 type Drafts = { sheets: DraftSheet[]; errors: string[] }
 
 function canImport(file: FilePreview, header: number) {
@@ -22,7 +25,7 @@ async function previews(files: File[]): Promise<Drafts> {
   const errors: string[] = []
   function add(file: FilePreview) {
     const header = Math.max(0, file.rows.findIndex(row => row.some(value => value !== null)))
-    sheets.push({ id: sheets.length, file, header, title: file.sheet || file.name, use: canImport(file, header) })
+    sheets.push({ id: sheets.length, file, header, title: file.sheet || file.name, unit: file.workbook?.unit || '案件', use: canImport(file, header) })
   }
   for (const file of files) {
     try {
@@ -39,15 +42,16 @@ async function previews(files: File[]): Promise<Drafts> {
 
 export function PreprocessImport({ input, projects, currentProject, close, commit }: {
   input: PreprocessInput; projects: ProjectSummary[]; currentProject?: string; close: () => void
-  commit: (worksheets: PreparedWorksheet[], target: string, name: string) => Promise<void>
+  commit: (worksheets: PreparedWorksheet[], target: string, name: string, direction: ProjectDirection) => Promise<void>
 }) {
+  const t = useTranslation()
   const initialData = 'data' in input ? input.data : undefined
   const [drafts, setDrafts] = useState<Drafts>()
   const [previewId, setPreviewId] = useState<number>()
+  const [direction, setDirection] = useState<ProjectDirection>('empirical')
   const [target, setTarget] = useState(currentProject ?? '')
   const [name, setName] = useState(() => 'files' in input
     ? input.files[0]?.name.replace(dataFileExtension, '').slice(0, 80) || '新建项目' : input.data.source.slice(0, 80))
-  const [unit, setUnit] = useState('案件')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -64,9 +68,9 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
   const headings = initialData ? initialData.variables.map(variable => variable.name) : active?.file.rows[active.header]
   const previewRows = initialData ? initialData.records.slice(0, 4).map(row => initialData.variables.map(variable => row.values[variable.id]))
     : active?.file.rows.slice(active.header + 1, active.header + 5)
-  const canSave = count > 0 && (!!target || !!name.trim()) && (!!initialData || !!unit.trim()) && !saving
+  const canSave = count > 0 && (!!target || !!name.trim()) && (!!initialData || selected.every(item => item.unit.trim())) && !saving
 
-  function changeDraft(item: DraftSheet, update: Partial<Pick<DraftSheet, 'use' | 'header'>>) {
+  function changeDraft(item: DraftSheet, update: Partial<Pick<DraftSheet, 'use' | 'header' | 'unit'>>) {
     setDrafts(previous => previous && { ...previous, sheets: previous.sheets.map(sheet => sheet.id === item.id ? { ...sheet, ...update } : sheet) })
   }
 
@@ -75,57 +79,64 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
     setSaving(true)
     setError('')
     try {
-      const worksheets = initialData ? [{ data: initialData }] : selected.map(({ file, title, header }) => {
+      const worksheets = initialData ? [{ data: initialData }] : selected.map(({ file, title, header, unit }) => {
         try {
           const data = importDataset(file, header, unit.trim())
           return { data, source: { id: data.id, original: file.original } }
         } catch (error) { throw new Error(`${title}。 ${errorMessage(error)}`) }
       })
-      await commit(worksheets, target, name.trim())
+      await commit(worksheets, target, name.trim(), direction)
     } catch (error) { setError(errorMessage(error)); setSaving(false) }
   }
 
-  return <Modal title="导入项目" close={close} closeDisabled={saving} className="preprocess-import-dialog">
+  return <Modal title={t('导入项目')} close={close} closeDisabled={saving} className="preprocess-import-dialog">
     <form onSubmit={event => { event.preventDefault(); void save() }}>
       <div className="dialog-body form-stack preprocess-import-body">
         <div className="form-grid">
-          <label>目标项目<select value={target} disabled={saving} onChange={event => setTarget(event.target.value)}>
-            <option value="">新建项目</option>
+          <label>{t('目标项目')}<select value={target} disabled={saving} onChange={event => setTarget(event.target.value)}>
+            <option value="">{t('新建项目')}</option>
             {projects.map(project => <option value={project.id} key={project.id}>{project.name}</option>)}
           </select></label>
-          {!target && <label>项目名称<input required maxLength={80} value={name} disabled={saving}
+          {!target && <label>{t('项目名称')}<input required maxLength={80} value={name} disabled={saving}
             onChange={event => setName(event.target.value)} /></label>}
-          {!initialData && <label>每行代表的单位<input required maxLength={30} value={unit} disabled={saving}
-            onChange={event => setUnit(event.target.value)} /></label>}
+          {!target && <DirectionPicker compact disabled={saving} value={direction} change={setDirection} />}
         </div>
-        {pending && <p role="status">正在读取文件和工作表…</p>}
-        {!!available.length && <section aria-label="待导入工作表" className="preprocess-sheet-picker">
-          <h3>待导入工作表 <small>已选 {count} 张</small></h3>
+        {pending && <p role="status">{t('正在读取文件和工作表…')}</p>}
+        {!!available.length && <section aria-label={t('待导入工作表')} className="preprocess-sheet-picker">
+          <h3>{t('待导入工作表')} <small>{t('已选 {n} 张', { n: count })}</small></h3>
           <ul>
             {available.map(item => <li key={item.id} data-current={item.id === active?.id}>
-              <input type="checkbox" aria-label={`导入 ${item.title}`} disabled={saving || !canImport(item.file, item.header)}
+              <input type="checkbox" aria-label={t('导入 {name}', { name: item.title })} disabled={saving || !canImport(item.file, item.header)}
                 checked={item.use} onChange={event => changeDraft(item, { use: event.target.checked })} />
               <button type="button" className="text-button" aria-current={item.id === active?.id ? 'true' : undefined}
                 onClick={() => setPreviewId(item.id)}>
                 <FileSpreadsheet size={16} aria-hidden="true" /><span>{item.title}
-                  {item.file.sheet && <small>{item.file.name}</small>}</span>
+                  <small>{[item.file.sheet && item.file.name, item.unit.trim() || t('请补充数据单位'), item.file.workbook?.synthetic && t('模拟数据')].filter(Boolean).join(' · ')}</small></span>
               </button>
-              {!canImport(item.file, item.header) && <small>没有数据行</small>}
+              {!canImport(item.file, item.header) && <small>{t('没有数据行')}</small>}
             </li>)}
           </ul>
         </section>}
-        {(active || initialData) && <section className="form-stack" aria-label="工作表预览">
+        {(active || initialData) && <section className="form-stack" aria-label={t('工作表预览')}>
           <div className="actions wrap">
             <h3>{active?.title ?? initialData?.source}</h3>
-            {active && !active.file.sourceRows && <label className="batch-select">标题行<select value={active.header} disabled={saving}
+            {active && !active.file.sourceRows && <label className="batch-select">{t('标题行')}<select value={active.header} disabled={saving}
               onChange={event => {
                 const header = Number(event.target.value)
                 changeDraft(active, { header, use: canImport(active.file, header) })
               }}>
-              {active.file.rows.slice(0, Math.max(20, active.header + 1)).map((_, index) => <option value={index} key={index}>第 {index + 1} 行</option>)}
+              {active.file.rows.slice(0, Math.max(20, active.header + 1)).map((_, index) => <option value={index} key={index}>{t('第 {number} 行', { number: active.file.rowNumbers?.[index] ?? index + 1 })}</option>)}
             </select></label>}
           </div>
-          <div className="table-scroll import-preview" role="region" aria-label="导入预览" tabIndex={0}>
+          {active && <div className="actions wrap">
+            <label className="batch-select">{t('每行代表的单位')}<input required={active.use} maxLength={30} value={active.unit} disabled={saving}
+              onChange={event => changeDraft(active, { unit: event.target.value })} /></label>
+            {available.length > 1 && <button type="button" className="text-button"
+              disabled={saving || !active.unit.trim() || !selected.some(item => item.unit !== active.unit)}
+              onClick={() => setDrafts(previous => previous && { ...previous,
+                sheets: previous.sheets.map(item => item.use ? { ...item, unit: active.unit } : item) })}>{t('将单位应用到已选表')}</button>}
+          </div>}
+          <div className="table-scroll import-preview" role="region" aria-label={t('导入预览')} tabIndex={0}>
             <table><thead><tr>{headings?.slice(0, 100).map((cell, index) => <th scope="col" key={index}>{cell ?? `列 ${index + 1}`}</th>)}</tr></thead>
               <tbody>{previewRows?.map((row, index) => <tr key={index}>{headings?.slice(0, 100).map((_, column) => <td key={column}>{row[column] ?? '—'}</td>)}</tr>)}</tbody>
             </table>
@@ -135,8 +146,8 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
         {error && <p className="error" role="alert">{error}</p>}
       </div>
       <footer className="dialog-actions">
-        <button type="button" className="button secondary" onClick={close} disabled={saving}>取消</button>
-        <button type="submit" className="button primary" disabled={!canSave}>{saving ? '正在导入…' : '导入项目'}</button>
+        <button type="button" className="button secondary" onClick={close} disabled={saving}>{t('取消')}</button>
+        <button type="submit" className="button primary" disabled={!canSave}>{saving ? t('正在导入…') : t('导入项目')}</button>
       </footer>
     </form>
   </Modal>

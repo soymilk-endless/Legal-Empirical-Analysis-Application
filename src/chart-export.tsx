@@ -1,4 +1,5 @@
-import { TechnicalText } from './technical-text'
+import { downloadFile } from './files'
+import { useTranslation } from './interface-language'
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { ChevronDown, Download, Save } from 'lucide-react'
@@ -22,6 +23,7 @@ function chartFilename(title: string, format: ExportFormat) {
 export function ChartExport({ canvas, title, paint, primary = false, currentPage = false }: {
   canvas: RefObject<HTMLCanvasElement | null>; title: string; paint?: ChartPainter; primary?: boolean; currentPage?: boolean
 }) {
+  const t = useTranslation()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -53,6 +55,9 @@ export function ChartExport({ canvas, title, paint, primary = false, currentPage
       if (format === 'svg') {
         const { chartSvg } = await import('./chart-svg')
         blob = new Blob([chartSvg(paint,width,height,title)], { type: 'image/svg+xml' })
+      } else if (format === 'pdf') {
+        const { chartVectorPdf } = await import('./chart-vector-pdf')
+        blob = await chartVectorPdf(paint,width,height)
       } else {
         const raster = document.createElement('canvas')
         const scale = Math.min(3, 4096 / Math.max(width,height), Math.sqrt(12_000_000 / (width * height)))
@@ -62,27 +67,17 @@ export function ChartExport({ canvas, title, paint, primary = false, currentPage
         if (!ctx) throw new Error('无法生成图表。')
         ctx.scale(raster.width / width,raster.height / height)
         paint(ctx,width,height)
-        if (format === 'pdf') {
-          const { chartPdf } = await import('./chart-pdf')
-          blob = chartPdf(ctx.getImageData(0,0,raster.width,raster.height),width,height)
-        } else {
-          blob = await new Promise((resolve, reject) => raster.toBlob(result => {
-            if (result) resolve(result)
-            else reject(new Error('无法生成 PNG。'))
-          }, 'image/png'))
-        }
+        blob = await new Promise((resolve, reject) => raster.toBlob(result => {
+          if (result) resolve(result)
+          else reject(new Error('无法生成 PNG。'))
+        }, 'image/png'))
       }
       if (format === 'storage') {
         await saveLocalGraphic(title, blob, chartFilename(title, 'png'))
         setStatus('已存入本地图表')
         return
       }
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = chartFilename(title, format)
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url),1000)
+      downloadFile(chartFilename(title, format), [blob], blob.type)
     } catch (problem) {
       setError(problem instanceof Error && /[\p{Script=Han}]/u.test(problem.message) ? problem.message : '导出失败，请重试。')
     } finally { setBusy(false) }
@@ -99,13 +94,13 @@ export function ChartExport({ canvas, title, paint, primary = false, currentPage
     }}>
     <button ref={trigger} type="button" className={`button ${primary ? 'primary' : 'secondary'}`}
       aria-expanded={open} disabled={!paint || busy} onClick={() => setOpen(value => !value)}>
-      <Download size={16} aria-hidden="true" />{busy ? '正在导出…' : currentPage ? '导出本幅' : '导出'}<ChevronDown size={14} aria-hidden="true" />
+      <Download size={16} aria-hidden="true" />{busy ? t('正在导出…') : currentPage ? t('导出本幅') : t('导出')}<ChevronDown size={14} aria-hidden="true" />
     </button>
-    {open && <div className="chart-export-formats" role="group" aria-label="导出格式">
-      {formats.map(format => <button type="button" key={format.value} onClick={() => void download(format.value)}><TechnicalText text={format.label} passive /></button>)}
-      <button type="button" onClick={() => void download('storage')}><Save size={15} aria-hidden="true" />保存到本地存储</button>
+    {open && <div className="chart-export-formats" role="group" aria-label={t('导出格式')}>
+      {formats.map(format => <button type="button" key={format.value} onClick={() => void download(format.value)}>{t(format.label)}</button>)}
+      <button type="button" onClick={() => void download('storage')}><Save size={15} aria-hidden="true" />{t('保存到本地存储')}</button>
     </div>}
-    {status && <span className="chart-local-status muted" role="status">{status}</span>}
-    {error && <p className="error chart-export-error" role="alert">{error}</p>}
+    {status && <span className="chart-local-status muted" role="status">{t(status)}</span>}
+    {error && <p className="error chart-export-error" role="alert">{t(error)}</p>}
   </div>
 }

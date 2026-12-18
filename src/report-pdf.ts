@@ -1,186 +1,221 @@
-import { rasterPage, rasterPdf } from './chart-pdf'
+import { numericReportCell, numericReportColumns, reportColumnWidths, reportLines, tableRules } from './report-layout'
 import { reportCell } from './empirical-report'
-import type { EmpiricalReport } from './empirical-report'
+import type { EmpiricalReport, ReportBlock } from './empirical-report'
 import type { AnalysisTable, Cell } from './research'
+import { print, printReport, printWidth, typography } from './report-print'
+import { loadReportFonts } from './report-font'
+import { checkedFigure } from './report-vector'
+import { frontPdf, type BodyPosition } from './report-front-pdf'
+import { vectorDocument } from './report-vector-pdf'
 
-const pageWidth = 595.28
-const pageHeight = 841.89
-const margin = 48
-const contentWidth = pageWidth - margin * 2
-const bottom = pageHeight - margin
-const scale = 2.5
-const fontFamily = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
+const bottom = print.height - print.marginY
+const height = bottom - print.marginY
+const center = print.width/2
+const rowLine = 14, padding = 3.5
+const leading = (size:number) => size * print.lineHeight
+const topGap = (size:number) => (leading(size)-size)/2 + .85*size
 
-async function readChart(source: string) {
-  if (!source.startsWith('data:image/png;base64,')) throw new Error('报告中的图表格式无法读取。')
-  const image = new Image()
-  image.src = source
-  await image.decode()
-  return image
-}
-
-export async function reportPdf(report: EmpiricalReport) {
-  const charts = new Map(await Promise.all(report.blocks.flatMap(block => block.kind === 'chart' ?
-    [readChart(block.chart.image).then(image => [block.chart.id, image] as const)] : [])))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(pageWidth * scale)
-  canvas.height = Math.round(pageHeight * scale)
-  const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
-  if (!canvasContext) throw new Error('当前设备无法排版 PDF。')
-  const context: CanvasRenderingContext2D = canvasContext
-  const pages: ReturnType<typeof rasterPage>[] = []
-  let y = margin
-
-  const setFont = (size: number, bold = false) => { context.font = (bold ? 'bold ' : '') + size + 'px ' + fontFamily }
-  function clearPage() {
-    context.setTransform(canvas.width / pageWidth, 0, 0, canvas.height / pageHeight, 0, 0)
-    context.fillStyle = '#fff'
-    context.fillRect(0, 0, pageWidth, pageHeight)
-    context.textBaseline = 'top'
-    y = margin
+export async function reportPdf(input:EmpiricalReport, onPage?: (pages:number) => void, signal?:AbortSignal) {
+  signal?.throwIfAborted()
+  const report = printReport(input)
+  const print = typography(report)
+  const headingSize = (level:1|2) => level === 1 ? print.h1 : print.h2
+  const page = vectorDocument(await loadReportFonts(signal))
+  const targets = new Map<number,BodyPosition>()
+  function mark(index:number) {
+    if (report.front) targets.set(index,{ bodyPage:currentPage,bodyTop:y })
   }
-  function finishPage() {
-    setFont(9)
-    context.fillStyle = '#51616a'
-    context.textAlign = 'center'
-    context.fillText(String(pages.length + 1), pageWidth / 2, pageHeight - 31)
-    context.textAlign = 'left'
-    pages.push(rasterPage(context.getImageData(0, 0, canvas.width, canvas.height), pageWidth, pageHeight))
+  let currentPage = 1
+  let y = print.marginY
+  async function newPage() {
+    const count = page.finishPage()
+    currentPage++
+    onPage?.(count)
+    // Yield to the stop button both in a worker and in the main-thread fallback.
+    await new Promise<void>(resolve => setTimeout(resolve,count <= 12 ? 16 : 0))
+    signal?.throwIfAborted()
+    y = print.marginY
   }
-  function newPage() {
-    finishPage()
-    clearPage()
+  async function reserve(h:number) {
+    if (y+h > bottom && y > print.marginY) await newPage()
   }
-  function reserve(height: number) {
-    if (y + height > bottom && y > margin) newPage()
+  const wrap = (text:string,size:number,bold=false,width=printWidth,indent=0) =>
+    reportLines(text,width,s => page.width(s,size,bold),width-indent)
+  function paragraphLines(text:string,note=false) {
+    const size = note ? print.note : print.body
+    const indent = note ? 0 : size*print.indent
+    return text.replace(/\r\n?/gu,'\n').split('\n').flatMap(p =>
+      wrap(p,size,false,printWidth,indent).map((line,i) => ({line,offset:i ? 0:indent})))
   }
-  function wrap(text: string, width: number) {
-    return text.replace(/\r\n?/g, '\n').split('\n').flatMap(paragraph => {
-      const lines: string[] = []
-      let line = ''
-      for (const word of paragraph.match(/[A-Za-z0-9_.%+-]+|\s+|./gu) ?? []) {
-        if (context.measureText(line + word).width <= width) {
-          line += word
-          continue
-        }
-        if (line) lines.push(line.trimEnd())
-        line = word.trimStart()
-        if (context.measureText(line).width <= width) continue
-        const characters = Array.from(line)
-        line = ''
-        for (const char of characters) {
-          if (context.measureText(line + char).width > width && line) {
-            lines.push(line)
-            line = ''
-          }
-          line += char
-        }
-      }
-      return [...lines, line.trimEnd()]
-    })
+  function paragraphHeight(block:ReportBlock|undefined,limit=3) {
+    if (block?.kind !== 'paragraph') return 0
+    return Math.min(limit,paragraphLines(block.text,block.note).length)*leading(block.note ? print.note : print.body)+6
   }
-  function prose(text: string, size: number, { bold = false, note = false, after = 8 } = {}) {
-    const lineHeight = size * 1.55
-    setFont(size, bold)
-    const lines = wrap(text, contentWidth)
-    if (bold) reserve(Math.min(lines.length, 3) * lineHeight + 24)
-    for (const line of lines) {
-      reserve(lineHeight)
-      setFont(size, bold)
-      context.fillStyle = note ? '#43535d' : '#172128'
-      context.fillText(line, margin, y)
+  async function prose(text:string,size:number,{bold=false,note=false,after=6,centered=false}={}) {
+    const lineHeight = leading(size)
+    const lines = bold || centered ? wrap(text,size,bold).map(line => ({line,offset:0})) : paragraphLines(text,note)
+    // Keep short paragraphs together and avoid leaving one line on either side of a break.
+    const group = Math.min(lines.length,bold || lines.length <= 3 ? lines.length : 2)
+    await reserve(group*lineHeight)
+    for (const [index,{line,offset}] of lines.entries()) {
+      await reserve((lines.length-index === 2 ? 2 : 1)*lineHeight)
+      page.text(line,centered ? center:print.marginX+offset,y+topGap(size),size,bold,centered ? 'center':'left')
       y += lineHeight
     }
     y += after
   }
 
-  function drawTable(table: AnalysisTable) {
-    const lineHeight = 14
-    const padding = 5
-    const widths = table.columns.length === 2 && table.columns[0] === '项目' ?
-      [contentWidth / 3, contentWidth * 2 / 3] : table.columns.map(() => contentWidth / table.columns.length)
-    function linesFor(row: Cell[], header: boolean) {
-      setFont(9.4, header)
-      return widths.map((width, index) => wrap(reportCell(row[index]), width - 2 * padding))
+  function tableLayout(table:AnalysisTable,index:number) {
+    const widths = reportColumnWidths(table,printWidth)
+    const linesFor = (row:Cell[]) =>
+      widths.map((width,i) => wrap(reportCell(row[i]),print.table,false,width-2*padding))
+    const full = linesFor(table.columns)
+    const header = full.map(cell => cell.length <= 6 ? cell : [...cell.slice(0,5),'…'])
+    const lineCount = (cells:string[][]) => Math.max(1,...cells.map(cell => cell.length))
+    const headerHeight = lineCount(header)*rowLine + padding*2
+    const titleHeight = wrap(table.title,print.caption,true).length*leading(print.caption)+4
+    let lead = 0
+    const compact = table.rows.length <= 5
+    for (const row of table.rows.slice(0,compact ? 5:2)) {
+      lead += Math.min(compact ? 7:3,lineCount(linesFor(row)))*rowLine+2*padding
     }
-    function drawLines(lines: string[][], start: number, count: number, header = false, row: Cell[] = []) {
-      const height = count * lineHeight + 2 * padding
-      if (header) {
-        context.fillStyle = '#edf1f3'
-        context.fillRect(margin, y, contentWidth, height)
+    let reading = 0
+    if (compact) {
+      for (const next of report.blocks.slice(index+1,index+3)) {
+        if (next.kind !== 'paragraph' || !next.note) break
+        reading += paragraphHeight(next)
       }
-      let left = margin
-      setFont(9.4, header)
-      context.fillStyle = '#172128'
-      lines.forEach((cell, index) => {
-        const numeric = typeof row[index] === 'number'
-        context.textAlign = numeric ? 'right' : 'left'
-        const x = numeric ? left + widths[index] - padding : left + padding
-        cell.slice(start, start + count).forEach((line, lineIndex) => context.fillText(line, x, y + padding + lineIndex * lineHeight))
-        left += widths[index]
-      })
-      context.textAlign = 'left'
-      y += height
-      context.fillStyle = header ? '#9aa8ae' : '#d9dfe2'
-      context.fillRect(margin, y, contentWidth, header ? 0.8 : 0.45)
     }
-    const fullHeader = linesFor(table.columns, true)
-    const header = fullHeader.map(lines => lines.length <= 6 ? lines : [...lines.slice(0, 5), '…'])
-    const headerHeight = Math.max(...header.map(lines => lines.length))
-    const drawHeader = () => drawLines(header, 0, headerHeight, true)
-    reserve((headerHeight + 1) * lineHeight + 48)
-    prose(table.title, 10.5, { bold: true, after: 4 })
-    reserve(headerHeight * lineHeight + 2 * padding + lineHeight + 2 * padding)
-    drawHeader()
-    for (const row of table.rows) {
-      const lines = linesFor(row, false)
-      const count = Math.max(...lines.map(cell => cell.length))
-      let start = 0
-      while (start < count) {
-        const capacity = Math.floor((bottom - y - 2 * padding) / lineHeight)
-        if (capacity < Math.min(count - start, 3)) {
-          newPage()
-          drawHeader()
+    const minimum = titleHeight+headerHeight+rowLine+2*padding
+    const start = titleHeight+headerHeight+lead+10+reading
+    return {widths,full,header,linesFor,lineCount,start:start <= height ? Math.max(start,minimum) : minimum}
+  }
+
+  async function drawTable(table:AnalysisTable,index:number) {
+    const layout = tableLayout(table,index)
+    const numeric = numericReportColumns(table)
+    const rule = (size:number) => page.rule(print.marginX,y,printWidth,size)
+    function row(cells:string[][],offset:number,count:number,header=false,values:Cell[]=[]) {
+      if (header) rule(tableRules.outer)
+      let left = print.marginX
+      cells.forEach((cell,i) => {
+        const right = header ? numeric[i] : numericReportCell(values[i]) || (numeric[i] && cell[0] === '—')
+        const x = right ? left+layout.widths[i]-padding : left+padding
+        const segment = cell.slice(offset,offset+count)
+        const top = y+padding+(count-segment.length)*rowLine/2 + rowLine/2 + print.table*.35
+        segment.forEach((line,k) => page.text(line,x,top+k*rowLine,print.table,false,right ? 'right':'left'))
+        left += layout.widths[i]
+      })
+      y += count*rowLine+2*padding
+      if (header) rule(tableRules.header)
+    }
+    const header = () => row(layout.header,0,layout.lineCount(layout.header),true)
+    await reserve(layout.start)
+    mark(index)
+    await prose(table.title,print.caption,{bold:true,centered:true,after:4})
+    header()
+    for (const values of table.rows) {
+      const lines = layout.linesFor(values)
+      const count = layout.lineCount(lines)
+      for (let start=0;start<count;) {
+        const capacity = Math.floor((bottom-y-2*padding)/rowLine)
+        if (capacity < Math.min(count-start,6)) {
+          rule(tableRules.outer)
+          await newPage()
+          // Reserve enough room for the header and the next row even with
+          // unusual pasted titles. Normal continuations retain the full title.
+          const title = '续'+table.title
+          const label = wrap(title,print.caption,true).length > 8 ? Array.from(title).slice(0,120).join('')+'…' : title
+          await prose(label,print.caption,{bold:true,centered:true,after:4})
+          header()
           continue
         }
-        const amount = Math.min(capacity, count - start)
-        drawLines(lines, start, amount, false, row)
+        const amount = Math.min(capacity,count-start)
+        row(lines,start,amount,false,values)
         start += amount
       }
     }
-    y += 13
-    fullHeader.forEach((lines, index) => {
-      if (lines.length > 6) prose(`第 ${index + 1} 列完整标题　${table.columns[index]}`, 9.5, { note: true })
-    })
+    rule(tableRules.outer)
+    y += 10
+    for (const [i,lines] of layout.full.entries()) {
+      if (lines.length > 6) await prose('第 '+(i+1)+' 列完整标题　'+table.columns[i],print.note,{note:true})
+    }
   }
 
-  clearPage()
-  prose(report.title, 22, { bold: true, after: 11 })
-  for (const block of report.blocks) {
+  function chartLayout(block:Extract<ReportBlock,{kind:'chart'}>) {
+    const vector = checkedFigure(block.chart.vector)
+    const ratio = vector.width/vector.height
+    const note = block.chart.note ? '注　'+block.chart.note : ''
+    const caption = wrap(block.caption,print.caption,true).length*leading(print.caption)+11+
+      (note ? paragraphLines(note,true).length*leading(print.note)+4 : 0)
+    const desired = Math.min(325,printWidth/ratio)
+    return { vector,ratio,desired,lead:desired*.88+caption,extra:caption,note }
+  }
+  // Keep the first reference and the illustration together. Long paragraphs
+  // can still flow, reserving room for the table header and the last lines.
+  function paragraphLead(index:number) {
+    const item = report.blocks[index]
+    const next = report.blocks[index+1]
+    const text = paragraphHeight(item,6)
+    const visual = next?.kind === 'chart' ? chartLayout(next).lead :
+      next?.kind === 'table' ? tableLayout(next.table,index+1).start : 0
+    return visual && text+visual <= height ? text+visual : paragraphHeight(item)
+  }
+  function headingLead(index:number) {
+    let total = 0
+    const first = report.blocks[index]
+    if (first.kind !== 'heading') return 0
+    const limit = index+(first.level === 1 ? 2:1)
+    for (; index<limit;index++) {
+      const item = report.blocks[index]
+      if (item?.kind !== 'heading') break
+      const size = headingSize(item.level)
+      total += 10+wrap(item.text,size,true).length*leading(size)
+    }
+    const next = report.blocks[index]
+    if (next?.kind === 'chart') return total+chartLayout(next).lead
+    if (next?.kind === 'table') return total+tableLayout(next.table,index).start
+    if (next?.kind === 'paragraph') {
+      return total+paragraphLead(index)
+    }
+    return total+24
+  }
+
+  if (!report.front) await prose(report.title,print.title,{bold:true,centered:true,after:11})
+  for (const [i,block] of report.blocks.entries()) {
+    signal?.throwIfAborted()
     switch (block.kind) {
-      case 'heading':
-        y += 6
-        prose(block.text, block.level === 1 ? 15 : 12, { bold: true, after: 5 })
+      case 'heading': {
+        if (report.front && /^(?:参考文献|附录)/u.test(block.text) && y>print.marginY) await newPage()
+        await reserve(headingLead(i))
+        mark(i)
+        if (y > print.marginY) y += 5
+        await prose(block.text,headingSize(block.level),{bold:true,after:5})
         break
+      }
       case 'paragraph':
-        prose(block.text, block.note ? 9.5 : 11, { note: block.note })
+        await reserve(paragraphLead(i))
+        await prose(block.text,block.note ? print.note:print.body,{note:block.note})
         break
       case 'table':
-        drawTable(block.table)
+        await drawTable(block.table,i)
         break
       case 'chart': {
-        const image = charts.get(block.chart.id)!
-        const ratio = image.naturalWidth / image.naturalHeight
-        const width = Math.min(contentWidth, 350 * ratio)
-        const height = width / ratio
-        reserve(height + 55)
-        context.drawImage(image, (pageWidth - width) / 2, y, width, height)
-        y += height + 5
-        prose(block.caption, 10, { note: true, after: 13 })
+        const {vector,ratio,desired,lead,extra,note} = chartLayout(block)
+        await reserve(lead)
+        mark(i)
+        const h = Math.min(desired,Math.max(desired*.88,bottom-y-extra))
+        page.figure(vector,(print.width-h*ratio)/2,y,h*ratio)
+        y += h+5
+        if (note) await prose(note,print.note,{note:true,after:4})
+        await prose(block.caption,print.caption,{bold:true,centered:true})
         break
       }
     }
   }
-  finishPage()
-  return rasterPdf(pages)
+  const pages = page.finishPage()
+  const extra = report.front ? frontPdf(page,report,pages,targets):0
+  onPage?.(pages+extra)
+  signal?.throwIfAborted()
+  return page.file()
 }

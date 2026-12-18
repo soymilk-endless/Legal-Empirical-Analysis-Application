@@ -1,6 +1,9 @@
+import { digest } from './byte-digest'
+import { measure } from './cell-number'
 import { dataFileExtension, downloadFile, previewDataFile } from './files'
-import { getSourceSnapshot, saveSourceVersion, saveSourceSnapshot } from './storage'
-import { excelColumn, newWorkbook, rebuildWorkbook, workbookMime } from './xlsx-workbook'
+import { getSourceSnapshot, saveSourceDigest, saveSourceSnapshot } from './storage'
+import { buildWorkbook, sheetForExport, workbookFilename } from './workbook-export'
+import { excelColumn, rebuildWorkbook, workbookMime } from './xlsx-workbook'
 import type { Cell, Dataset, RecordRow, Variable } from './research'
 import type { WorkbookReference } from './xlsx-workbook'
 
@@ -18,20 +21,24 @@ interface WorkbookWindow extends Window {
 export type WorkbookConnection = {
   name: string
   read(): Promise<ArrayBuffer>
-  write(bytes: Uint8Array<ArrayBuffer>, expected: ArrayBuffer): Promise<void>
+  write(bytes: Uint8Array<ArrayBuffer>, expected: string): Promise<void>
 }
 const connections = new Map<string, WorkbookConnection>()
 const queues = new Map<string, Promise<boolean>>()
+const hashedOriginals = new Map<string, Promise<string>>()
 
 export function writableWorkbookAvailable() {
   const api = window as WorkbookWindow
   return !!(api.showOpenFilePicker || api.__TAURI_INTERNALS__?.invoke)
 }
 
-function sameWorkbook(first: ArrayBuffer, second: ArrayBuffer) {
-  if (first.byteLength !== second.byteLength) return false
-  const a = new Uint8Array(first), b = new Uint8Array(second)
-  return a.every((byte, index) => byte === b[index])
+async function originalDigest(id: string, bytes: ArrayBuffer) {
+  let hash = hashedOriginals.get(id)
+  if (!hash) {
+    hash = digest(bytes)
+    hashedOriginals.set(id, hash)
+  }
+  return hash
 }
 
 export async function pickWritableWorkbook(): Promise<WorkbookConnection | undefined> {
@@ -48,11 +55,7 @@ export async function pickWritableWorkbook(): Promise<WorkbookConnection | undef
         return new Uint8Array(bytes).buffer
       },
       async write(bytes, expected) {
-        const request = new Uint8Array(4 + expected.byteLength + bytes.byteLength)
-        new DataView(request.buffer).setUint32(0, expected.byteLength, true)
-        request.set(new Uint8Array(expected), 4)
-        request.set(bytes, 4 + expected.byteLength)
-        await invoke('write_workbook', request, { headers: { 'x-workbook-token': selected.token } })
+        await invoke('write_workbook', bytes, { headers: { 'x-workbook-token': selected.token, 'x-workbook-digest': expected } })
       },
     }
   }
@@ -70,7 +73,7 @@ export async function pickWritableWorkbook(): Promise<WorkbookConnection | undef
       async write(bytes, expected) {
         const writer = await handle.createWritable()
         try {
-          if (!sameWorkbook(await (await handle.getFile()).arrayBuffer(), expected)) {
+          if (await digest(await (await handle.getFile()).arrayBuffer()) !== expected) {
             throw new Error('原 Excel 已被其他程序修改。可以下载当前项目的 Excel 副本。')
           }
           await writer.write(bytes)
@@ -94,12 +97,11 @@ export function connectImportedWorkbook(data: Dataset, connection?: WorkbookConn
 export function coerceCell(value: string, variable: Variable, original: Cell): Cell {
   if (value.trim() === '') return null
   if (variable.type === 'number' && !variable.missing.includes(value.trim())) {
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(value.trim()) ||
-      !Number.isFinite(Number(value))) throw new Error('请输入有效数值，或清空单元格。')
+    if (!Number.isFinite(measure(value))) throw new Error('请输入有效数值。长编号请使用编号或分类类型。')
     return Number(value)
   }
   if (typeof original === 'number' && variable.type === 'category' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value) &&
-    Number.isFinite(Number(value))) return Number(value)
+    Number.isFinite(measure(value))) return Number(value)
   if (value.length > 32_767) throw new Error('单元格最多可保存 32,767 个字符。')
   if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(value)) throw new Error('单元格含有 Excel 不支持的控制字符。')
   return value
@@ -120,7 +122,7 @@ export function editDataCells(data: Dataset, input: WorksheetEdit[], restore = f
   const before: WorksheetEdit[] = []
   const after: WorksheetEdit[] = []
   const workbookEdits = data.workbook ? { ...data.workbook.edits } : undefined
-  const legacy = !data.workbook && /\.xlsx · /iu.test(data.source)
+  const legacy = !data.detached && !data.workbook && /\.xlsx · /iu.test(data.source)
   const legacyEdits = legacy ? { ...data.legacyExcelEdits } : undefined
   for (const { row, variableId, value } of input) {
     const column = columns.get(variableId)
@@ -182,12 +184,13 @@ export async function attachWorkbook(data: Dataset, connection: WorkbookConnecti
     const reference = data.workbook
     const snapshot = await getSourceSnapshot(reference.id)
     if (!snapshot) throw new Error('此项目的原始 Excel 快照已丢失。')
-    const original = sameWorkbook(current, snapshot.original)
-    if (!original && !(snapshot.synced && sameWorkbook(current, snapshot.synced))) {
+    const hash = await digest(current)
+    const expected = await originalDigest(reference.id, snapshot.original)
+    if (hash !== expected && hash !== snapshot.digest) {
       throw new Error('所选 Excel 与该项目最近一次导入或同步的版本不同。可下载项目中的 Excel 副本。')
     }
-    if (original && snapshot.synced) {
-      await saveSourceVersion(reference.id)
+    if (snapshot.digest && hash === expected && hash !== snapshot.digest) {
+      await saveSourceDigest(reference.id)
     }
     connections.set(reference.id, connection)
     return data
@@ -246,14 +249,15 @@ export async function syncWorkbook(data: Dataset) {
     const snapshot = await getSourceSnapshot(reference.id)
     if (!snapshot) throw new Error('找不到工作簿快照。')
     const operation = async () => {
-      const current = await connection.read()
-      const expected = snapshot.synced ?? snapshot.original
+      const current = await digest(await connection.read())
+      const expected = snapshot.digest ?? await originalDigest(reference.id, snapshot.original)
       const revised = rebuildWorkbook(snapshot.original, data, reference)
-      if (!sameWorkbook(current, revised.buffer)) {
-        if (!sameWorkbook(current, expected)) throw new Error('原 Excel 已被其他程序修改。项目更改已保存在本机，可下载 Excel 副本。')
+      const next = await digest(revised.buffer)
+      if (current !== next) {
+        if (current !== expected) throw new Error('原 Excel 已被其他程序修改。项目更改已保存在本机，可下载 Excel 副本。')
         await connection.write(revised, current)
       }
-      return saveSourceVersion(reference.id, revised.buffer)
+      return saveSourceDigest(reference.id, next)
     }
     return navigator.locks ? navigator.locks.request('workbench-xlsx:' + reference.id, operation) : operation()
   })
@@ -268,8 +272,8 @@ export async function downloadWorkbook(data: Dataset) {
   if (reference && bytes && (reference.dictionaryChanged || Object.keys(reference.edits).length)) {
     bytes = rebuildWorkbook(bytes, data, reference).buffer
   }
-  if (!bytes) bytes = newWorkbook(data).buffer
-  const name = (data.sourceFileName ?? reference?.name)?.replace(dataFileExtension, '') || '研究数据'
+  if (!bytes) bytes = await buildWorkbook([sheetForExport(data, data.alias || '数据')])
+  const name = workbookFilename(data.alias || (data.sourceFileName ?? reference?.name)?.replace(dataFileExtension, '') || '研究数据', !!data.synthetic)
   downloadFile(name + '-已编辑.xlsx', [bytes], workbookMime)
 }
 
@@ -278,6 +282,6 @@ export async function downloadSourceBackup(data: Dataset) {
   const snapshot = name && await getSourceSnapshot(data.workbook?.id ?? data.id)
   if (!snapshot) throw new Error('无法读取这份导入备份。')
   const mime = /\.jsonl$/iu.test(name) ? 'application/jsonl' : /\.json$/iu.test(name) ? 'application/json'
-    : /\.csv$/iu.test(name) ? 'text/csv' : workbookMime
+    : /\.tsv$/iu.test(name) ? 'text/tab-separated-values' : /\.csv$/iu.test(name) ? 'text/csv' : workbookMime
   downloadFile(name.replace(dataFileExtension, '-导入备份.$1'), [snapshot.original], mime)
 }

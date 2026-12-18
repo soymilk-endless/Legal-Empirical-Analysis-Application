@@ -1,6 +1,7 @@
 import { createContext } from 'react'
 import { readAiPreferences } from './ai-models'
 import type { AiPreferences } from './ai-models'
+import type { InterfaceLanguage } from './interface-language'
 
 export const pageSizes = [12, 25, 50, 100] as const
 export const maxPageSize = 500
@@ -9,6 +10,7 @@ export type WorkspacePage = typeof workspacePages[number]
 const projectViews = ['data', 'overview'] as const
 
 export type Preferences = {
+  language: InterfaceLanguage
   pageSize: number
   worksheetPageSize: number
   tableDensity: 'compact' | 'comfortable'
@@ -21,6 +23,7 @@ export type Preferences = {
 }
 
 export const defaultPreferences: Preferences = {
+  language: 'zh-CN',
   pageSize: 12,
   worksheetPageSize: 25,
   tableDensity: 'compact',
@@ -48,6 +51,7 @@ export function loadPreferences(): Preferences {
     const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? 'null') as (Partial<Preferences> & { api?: unknown }) | null
     const pageSize = validPageSize(saved?.pageSize) ? saved.pageSize : defaultPreferences.pageSize
     return {
+      language: saved?.language === 'en' ? 'en' : defaultPreferences.language,
       pageSize,
       worksheetPageSize: validPageSize(saved?.worksheetPageSize) ? saved.worksheetPageSize :
         Math.max(defaultPreferences.worksheetPageSize, pageSize),

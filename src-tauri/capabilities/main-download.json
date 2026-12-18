@@ -1,0 +1,6 @@
+{
+  "identifier": "main-download",
+  "description": "Receive native download status in the main workspace.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -19,5 +19,6 @@ export function TechnicalText({ text, passive }: { text: string; passive?: boole
     offset = start + term.length
   }
   if (offset < text.length) parts.push(text.slice(offset))
-  return parts
+  // A single inline wrapper keeps a label together inside flex buttons and links.
+  return parts.length === 1 ? parts[0] : <span>{parts}</span>
 }

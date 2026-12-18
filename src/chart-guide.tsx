@@ -1,3 +1,4 @@
+import { useTranslation } from './interface-language'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import type { ChartType } from './chart-data'
@@ -76,14 +77,15 @@ export function basicGuide(type: ChartType, role: 'x' | 'y', label: string): Gui
 }
 
 export function GuidedSetting({ guide, active, activate, children }: {
-  guide: Guide; active?: GuideRole; activate: (role: GuideRole) => void
+  guide: Guide; active?: GuideRole; activate: (role?: GuideRole) => void
   children: (description: string) => ReactNode
 }) {
   const id = useId()
   const [, label, qualifier] = /^(.*?)（([^（）]+)）$/u.exec(guide.label) ?? ['', guide.label, '']
   const definition = glossaryExplanation(guide.label) ?? glossaryExplanation(label) ?? guide.note
   return <label className="chart-guided-setting" data-guided={active === guide.role}
-    onPointerEnter={() => activate(guide.role)} onFocus={() => activate(guide.role)} onChange={() => activate(guide.role)}>
+    onPointerEnter={() => activate(guide.role)} onFocus={() => activate(guide.role)} onChange={() => activate(guide.role)}
+    onPointerLeave={() => activate(undefined)} onBlur={() => activate(undefined)}>
     <TechnicalTerm text={label} explanation={definition} passive />
     <span id={id} className="chart-setting-hint">（{guide.note}{qualifier && `，${qualifier === '可选' ? '可留空' : qualifier}`}）</span>
     {children(id)}
@@ -107,6 +109,7 @@ const blankPaint: ChartPainter = () => {}
 export function ChartSketch({ name, guide, advanced = false, reason, openData, advice }: {
   name: string; guide?: Guide; advanced?: boolean; reason: string; openData?: () => void; advice: ReactNode
 }) {
+  const t = useTranslation()
   const [paint, setPaint] = useState<ChartPainter>()
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -115,8 +118,8 @@ export function ChartSketch({ name, guide, advanced = false, reason, openData, a
     return () => { active = false }
   }, [name])
   return <figure className="panel chart-figure chart-sketch" aria-label={name + '草图'}>
-    <div className="panel-header"><h3>图表草图</h3>{openData &&
-      <button type="button" className="button secondary" onClick={openData}>导入项目数据</button>}</div>
+    <div className="panel-header"><h3>{t('图表草图')}</h3>{openData &&
+      <button type="button" className="button secondary" onClick={openData}>{t('导入项目数据')}</button>}</div>
     <GuidedChart canvas={canvas} paint={paint ?? blankPaint} title={name + '结构示意'} guide={guide}
       mode={advanced ? 'advanced-sketch' : 'basic-sketch'} />
     <figcaption><div className="table-note"><TechnicalText text={reason} /></div>{advice}</figcaption>

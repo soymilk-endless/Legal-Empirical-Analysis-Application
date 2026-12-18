@@ -1,37 +1,51 @@
-import { batchDataset, documentRecord } from './document-batch'
-import { batchChunks, readBatchPage, type Batch, type ReadyRow } from './document-batch-store'
+import { batchChunks, checkBatchVersion, readBatchPage, type Batch, type BatchRow } from './document-batch-store'
+import { documentTables, observations, observationTable, type DocumentTable } from './document-observations'
 import { downloadWorksheetData } from './files'
 
 export const batchExportOptions = [['csv', 'CSV'], ['jsonl', 'JSONL']] as const
 export type BatchExport = typeof batchExportOptions[number][0]
 export const exportPartSize = 100
 
-export async function batchProjectDataset(batch: Batch) {
-  const output = batchDataset()
-  output.source = `裁判文书摘取 · ${batch.label}`
+function collector(batch: Batch, kind: DocumentTable) {
+  const output = observationTable(kind, batch.label)
   let characters = 0
-  for await (const rows of batchChunks(batch, 50)) {
-    for (const row of rows) {
-      if (row.status !== 'ready') continue
-      const record = documentRecord({ number: row.number, judgment: row.analysis.judgment }, row.number + 1)
-      characters += Object.values(record.values).reduce<number>((sum, value) =>
-        sum + (typeof value === 'string' ? value.length : 0), 0)
-      if (output.records.length >= 50_000 || characters > 25_000_000) {
-        throw new Error('数据超过单个项目工作表容量，请分片下载后再导入。')
+  return {
+    output,
+    add(rows: BatchRow[], project: boolean) {
+      for (const row of rows) {
+        for (const values of observations(kind, row)) {
+          const count = output.records.length + 1
+          if (project) {
+            for (const value of Object.values(values)) if (typeof value === 'string') characters += value.length
+            if (count > 50_000 || count * output.variables.length > 500_000 || characters > 25_000_000) {
+              throw new Error('数据超过单个项目工作表容量，请分片下载后再导入。')
+            }
+          }
+          const index = kind === 'documents' || kind === 'audit' ? row.number + 1 : count + 1
+          output.records.push({ row: index, values })
+        }
       }
-      output.records.push(record)
-    }
+    },
   }
-  if (!output.records.length) throw new Error('此批次还没有已摘取的文书。')
-  return output
 }
 
-export async function exportBatchPart(batch: Batch, kind: BatchExport, part: number) {
+export async function batchProjectDataset(batch: Batch, kind: DocumentTable = 'documents') {
+  const result = collector(batch, kind)
+  for await (const rows of batchChunks(batch, 50)) result.add(rows, true)
+  await checkBatchVersion(batch)
+  if (!result.output.records.length) throw new Error('当前批次没有可导入的此类记录。')
+  return result.output
+}
+
+export async function exportBatchPart(batch: Batch, format: BatchExport, part: number, kind: DocumentTable = 'documents') {
   const start = (part - 1) * exportPartSize
   const rows = await readBatchPage(batch.id, start, Math.min(batch.total, start + exportPartSize))
-  const ready = rows.filter((row): row is ReadyRow => row.status === 'ready')
-  if (!ready.length) throw new Error('此分片还没有已摘取的文书。')
-  const suffix = batch.total > exportPartSize ? `-第${part}部分` : ''
-  downloadWorksheetData(batchDataset(ready.map(row => ({ number: row.number, judgment: row.analysis.judgment }))), kind, '裁判文书摘取' + suffix)
-  return `已导出 ${ready.length} 份文书。`
+  await checkBatchVersion(batch)
+  const result = collector(batch, kind)
+  result.add(rows, false)
+  const count = result.output.records.length
+  if (!count) throw new Error('此分片没有可导出的此类记录。')
+  const suffix = batch.total > exportPartSize ? '-第' + part + '部分' : ''
+  downloadWorksheetData(result.output, format, documentTables[kind] + suffix)
+  return '已导出' + documentTables[kind] + '，共 ' + count + ' 行。'
 }

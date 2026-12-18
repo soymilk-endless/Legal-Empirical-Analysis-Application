@@ -12,45 +12,94 @@ function design(predictors: number[][]) {
   return { columns, means, scales }
 }
 
+function toUnits(column: number[], means: number[], scales: number[]) {
+  const slopes = scales.map((scale, i) => column[i + 1] / scale)
+  return [column[0] - sum(slopes.map((slope, i) => slope * means[i])), ...slopes]
+}
+
 function originalScale(beta: number[], inverse: number[][], means: number[], scales: number[], dispersion: number) {
-  const shifts = means.map((value, index) => value / scales[index])
-  return beta.map((value, index) => {
-    const coefficient = index === 0 ? value - sum(shifts.map((shift, column) => shift * beta[column + 1])) : value / scales[index - 1]
-    const variance = dispersion * sum(inverse.map(column => {
-      const original = index === 0 ? column[0] - sum(shifts.map((shift, i) => shift * column[i + 1])) :
-        column[index] / scales[index - 1]
-      return original ** 2
-    }))
-    return { coefficient, se: Math.sqrt(variance) }
-  })
+  const factors = inverse.map(column => toUnits(column, means, scales))
+  return toUnits(beta, means, scales).map((coefficient, j) =>
+    ({ coefficient, se: Math.sqrt(dispersion * sum(factors.map(column => column[j] ** 2))) }))
 }
 
 const multiply = (columns: number[][], beta: number[]) =>
   columns[0].map((_, i) => sum(columns.map((column, j) => column[i] * beta[j])))
 
-export function linearModel(y: number[], predictors: number[][], names: string[]): AnalysisTable[] {
+// For the standardized design X = QR, leverage uses rows of Q. Transform
+// R⁻¹ once, then accumulate the diagonal of HC3 without building an N×N hat matrix.
+function leverageAndHC3(q: number[][], factors: number[][], residuals: number[]) {
+  const p = q.length, cutoff = 2 * p / residuals.length
+  const variances = Array<number>(p).fill(0)
+  let maximum = 0, high = 0, singular = false
+  for (let i = 0; i < residuals.length; i++) {
+    let h = 0
+    for (let k = 0; k < p; k++) h += q[k][i] ** 2
+    maximum = Math.max(maximum, h)
+    if (h > cutoff + 1e-12) high++
+    if (1 - h <= 1e-10) singular = true
+    if (singular) continue
+    const adjusted = residuals[i] / (1 - h)
+    for (let j = 0; j < p; j++) {
+      let weight = 0
+      for (let k = 0; k < p; k++) weight += factors[k][j] * q[k][i]
+      variances[j] += (adjusted * weight) ** 2
+    }
+  }
+  return { cutoff, maximum: Math.min(maximum, 1), high, se: singular ? undefined : variances.map(Math.sqrt) }
+}
+
+export function linearModel(y: number[], predictors: number[][], names: string[]) {
   const n = y.length, k = predictors.length, df = n - k - 1
   if (df <= 0) throw new Error('有效记录数需要大于模型参数数。')
   const { columns, means, scales } = design(predictors)
-  const { beta, covarianceFactor } = leastSquares(columns, y)
+  const center = mean(y)
+  const centered = y.map(value => value - center)
+  const { beta, covarianceFactor, orthonormal } = leastSquares(columns, centered)
   const fitted = multiply(columns, beta)
-  const sse = sum(y.map((value, i) => (value - fitted[i]) ** 2))
+  const residuals = centered.map((value, i) => value - fitted[i])
+  const sse = sum(residuals.map(value => value ** 2))
+  beta[0] += center
   const total = summary(y).ss
   if (!(total > 0)) throw new Error('因变量的有效取值没有变化。')
   const ssr = Math.max(0, total - sse)
   const r2 = ssr / total
-  const f = sse === 0 ? Infinity : (ssr / k) / (sse / df)
+  const perfect = sse <= total * (32 * Number.EPSILON) ** 2
+  const f = perfect ? NaN : (ssr / k) / (sse / df)
   const critical = tCritical(df)
-  return [
+  const coef = originalScale(beta, covarianceFactor, means, scales, sse / df)
+  const diagnostic = leverageAndHC3(orthonormal, covarianceFactor.map(column => toUnits(column, means, scales)), residuals)
+  const coefficientTable = (title: string, errors: number[]): AnalysisTable => ({
+    title, columns: ['变量', 'B', title === '回归系数' ? '标准误' : 'HC3 标准误', 't', 'p', '95% CI 下限', '95% CI 上限'],
+    rows: coef.map(({ coefficient }, i) => {
+      const name = i ? names[i - 1] : '常数'
+      const se = errors[i]
+      if (perfect || !(se > 0) || !Number.isFinite(se)) return [name, coefficient, null, null, null, null, null]
+      const t = coefficient / se
+      return [name, coefficient, se, numericCell(t), numericCell(studentTwoTail(t, df)),
+        numericCell(coefficient - critical * se), numericCell(coefficient + critical * se)]
+    }),
+  })
+  const tables: AnalysisTable[] = [
     { title: '模型摘要', columns: ['N', 'R²', '调整 R²', '残差标准误', 'F', '分子 df', '分母 df', 'p'],
-      rows: [[n, r2, 1 - (1 - r2) * (n - 1) / df, Math.sqrt(sse / df), numericCell(f), k, df, fTail(f, k, df)]] },
-    { title: '回归系数', columns: ['变量', 'B', '标准误', 't', 'p', '95% CI 下限', '95% CI 上限'],
-      rows: originalScale(beta, covarianceFactor, means, scales, sse / df).map(({ coefficient, se }, i) => {
-        const t = coefficient / se
-        return [i ? names[i - 1] : '常数', coefficient, se, numericCell(t), numericCell(studentTwoTail(t, df)),
-          coefficient - critical * se, coefficient + critical * se]
-      }) },
+      rows: [[n, r2, 1 - (1 - r2) * (n - 1) / df, Math.sqrt(sse / df), numericCell(f), k, df, perfect ? null : numericCell(fTail(f, k, df))]] },
+    coefficientTable('回归系数', coef.map(item => item.se)),
   ]
+  const notes = ['常规标准误和总体 F 检验假定记录独立、残差同方差。']
+  if (perfect) notes.push('残差接近数值精度，无法可靠估计标准误、系数区间和总体 F 检验。')
+  else if (!diagnostic.se) notes.push('存在杠杆值接近 1 的记录，无法估计 HC3 标准误。请检查解释变量的取值分布。')
+  else {
+    tables.push(coefficientTable('HC3 稳健推断', diagnostic.se))
+    notes.push('HC3 使用相同记录和系数，允许异方差，按残差自由度 ' + df + ' 的 t 分布近似推断。仍需记录独立，同案多条记录请另行核对聚类依赖。')
+    if (diagnostic.se.some(se => !(se > 0) || !Number.isFinite(se))) notes.push('个别系数的 HC3 标准误为零或无法计算，已留空相应推断。')
+  }
+  tables.push({ title: '共线性诊断', columns: ['变量', '方差膨胀因子 VIF', '容忍度'], rows: names.map((name, j) => {
+    const vif = Math.max(1, n * sum(covarianceFactor.map(col => col[j + 1] ** 2)))
+    return [name, numericCell(vif), numericCell(1 / vif)]
+  }) }, { title: '杠杆值诊断', columns: ['最大杠杆值', '参考线 2(k+1)/N', '超过参考线的记录数'],
+    rows: [[diagnostic.maximum, diagnostic.cutoff, diagnostic.high]] })
+  notes.push('VIF 越大，解释变量间的线性依赖越强。高杠杆记录只作提示，全部保留。')
+  return { tables, notes }
 }
 
 function logisticProbability(eta: number) {

@@ -1,3 +1,4 @@
+import { useTranslation } from './interface-language'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { Expand, Focus, Minus, Mouse, Pencil, Plus, Search } from 'lucide-react'
@@ -26,6 +27,7 @@ export function KnowledgeNetwork({ nodes, links, selected, select, openCard, edi
   editCard: (key: string) => void; mode: NetworkLayoutMode; changeMode: (mode: NetworkLayoutMode) => void
   trail: TrailCard[]; resetTrail: () => void
 }) {
+  const t = useTranslation()
   const layout = useMemo(() => networkLayout(nodes, links, mode, selected), [nodes, links, mode, selected])
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
   const [view, setView] = useState<View>()
@@ -225,60 +227,60 @@ export function KnowledgeNetwork({ nodes, links, selected, select, openCard, edi
   }
 
   return <div className="knowledge-network-layout" data-mode={mode} onKeyDown={shortcuts}>
-    <section className="panel knowledge-network-map" aria-label="知识网络图">
+    <section className="panel knowledge-network-map" aria-label={t('知识网络图')}>
       <div className="knowledge-network-toolbar">
         <div className="knowledge-network-controls">
-          <div className="segmented knowledge-network-modes" role="group" aria-label="网络布局">
+          <div className="segmented knowledge-network-modes" role="group" aria-label={t('网络布局')}>
             {layoutChoices.map(item => <button type="button" key={item.id} aria-pressed={mode === item.id}
-              onClick={() => switchMode(item.id)}>{item.label}</button>)}
+              onClick={() => switchMode(item.id)}>{t(item.label)}</button>)}
           </div>
-          <div className="knowledge-network-zoom actions" role="group" aria-label="网络图缩放">
+          <div className="knowledge-network-zoom actions" role="group" aria-label={t('网络图缩放')}>
             <div className="knowledge-network-zoom-stepper">
-              <button className="icon-button" type="button" aria-label="缩小" aria-keyshortcuts="-"
+              <button className="icon-button" type="button" aria-label={t('缩小')} aria-keyshortcuts="-"
                 disabled={position.scale <= overviewScale} onClick={() => zoom(1 / 1.25)}><Minus size={16} /></button>
-              <output aria-label="缩放比例" aria-live="polite">{Math.round(position.scale * 100)}%</output>
-              <button className="icon-button" type="button" aria-label="放大" aria-keyshortcuts="+"
+              <output aria-label={t('缩放比例')} aria-live="polite">{Math.round(position.scale * 100)}%</output>
+              <button className="icon-button" type="button" aria-label={t('放大')} aria-keyshortcuts="+"
                 disabled={position.scale >= maxScale} onClick={() => zoom(1.25)}><Plus size={16} /></button>
             </div>
-            <button className="button secondary" type="button" title="聚焦当前卡片的两层关联"
-              onClick={() => focusNode(active)}><Focus size={15} />两层关联</button>
+            <button className="button secondary" type="button" title={t('聚焦当前卡片的两层关联')}
+              onClick={() => focusNode(active)}><Focus size={15} />{t('两层关联')}</button>
             <button className="button secondary" type="button" onClick={() => {
               finishGesture()
               setView(undefined)
               setFocused(false)
-            }}><Expand size={15} />全图</button>
+            }}><Expand size={15} />{t('全图')}</button>
           </div>
         </div>
         <div className="knowledge-network-locate">
           <label className="search knowledge-network-search"><Search size={15} aria-hidden="true" />
-            <input type="search" aria-label="查找节点" placeholder="搜索节点" value={query} onChange={event => setQuery(event.target.value)}
+            <input type="search" aria-label={t('查找节点')} placeholder={t('搜索节点')} value={query} onChange={event => setQuery(event.target.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter' && searchTerm && !event.nativeEvent.isComposing) locate(matches[0]?.key)
               }} />
           </label>
-          <select aria-label="定位节点" value={matches.some(node => node.key === active.key) ? active.key : ''}
+          <select aria-label={t('定位节点')} value={matches.some(node => node.key === active.key) ? active.key : ''}
             disabled={!matches.length} onChange={event => locate(event.target.value)}>
-            <option value="">{matches.length ? `定位节点（${matches.length}）` : '没有匹配节点'}</option>
+            <option value="">{matches.length ? `定位节点（${matches.length}）` : t('没有匹配节点')}</option>
             {matches.map(node => <option key={node.key} value={node.key}>{node.label}</option>)}
           </select>
           <label className="knowledge-network-wheel"><Mouse size={15} aria-hidden="true" />
-            <select aria-label="滚轮操作" value={wheel} onChange={event => {
+            <select aria-label={t('滚轮操作')} value={wheel} onChange={event => {
               finishGesture()
               const next = event.target.value === 'pan' ? 'pan' : 'zoom'
               setWheel(next)
               try { localStorage.setItem(wheelPreference, next) } catch { /* Storage is optional for input preferences. */ }
-            }}><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select>
+            }}><option value="zoom">{t('滚轮缩放')}</option><option value="pan">{t('滚轮平移')}</option></select>
           </label>
         </div>
       </div>
       <KnowledgeTrail entries={trail} open={locate} reset={resetTrail} current={active.key} />
       <div ref={viewport} className="knowledge-network-viewport" role="region" tabIndex={0} data-dragging={dragging}
-        aria-label="可缩放的知识节点图" aria-describedby="knowledge-network-help"
+        aria-label={t('可缩放的知识节点图')} aria-describedby="knowledge-network-help"
         onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
         <div ref={camera.world} className="knowledge-network-world" style={{ width: layout.width, height: layout.height }}>
           <div className="knowledge-network-scene">
             {layout.lanes.map(lane => <div className="knowledge-network-lane" key={lane.kind} data-kind={lane.kind}
-              aria-hidden="true" style={{ left: lane.x, width: lane.width, height: layout.height - 30 }}>{lane.label}</div>)}
+              aria-hidden="true" style={{ left: lane.x, width: lane.width, height: layout.height - 30 }}>{t(lane.label)}</div>)}
             <canvas className="knowledge-network-edges" ref={canvas} aria-hidden="true" />
             {layout.placed.map(node => <button type="button" className="knowledge-network-node" data-kind={node.kind} key={node.key} data-ring={node.ring}
               ref={element => { if (element) nodesAt.current.set(node.key, element); else nodesAt.current.delete(node.key) }}
@@ -288,23 +290,23 @@ export function KnowledgeNetwork({ nodes, links, selected, select, openCard, edi
                 left: node.x - nodeSize.width / 2, top: node.y - nodeSize.height / 2,
                 width: nodeSize.width, height: nodeSize.height,
               }} onClick={() => focusNode(node)}><i aria-hidden="true" /><span className="knowledge-network-node-label">{node.label}</span>
-                {node.key === origin && <span className="knowledge-node-origin" aria-hidden="true">起点</span>}
+                {node.key === origin && <span className="knowledge-node-origin" aria-hidden="true">{t('起点')}</span>}
               </button>)}
           </div>
         </div>
       </div>
       <div className="knowledge-network-footer">
-        <p id="knowledge-network-help" className="knowledge-network-help">{wheel === 'zoom' ? '滚轮缩放' : '滚轮平移'}，双指捏合缩放，拖动空白平移。<kbd>+</kbd> / <kbd>-</kbd> 缩放。</p>
-        <ul className="knowledge-network-legend" aria-label="节点类型">{networkKinds.map(item =>
-          <li key={item.kind} data-kind={item.kind}>{item.label}</li>)}</ul>
+        <p id="knowledge-network-help" className="knowledge-network-help">{wheel === 'zoom' ? t('滚轮缩放') : t('滚轮平移')}，双指捏合缩放，拖动空白平移。<kbd>+</kbd> / <kbd>-</kbd> 缩放。</p>
+        <ul className="knowledge-network-legend" aria-label={t('节点类型')}>{networkKinds.map(item =>
+          <li key={item.kind} data-kind={item.kind}>{t(item.label)}</li>)}</ul>
       </div>
     </section>
-    <aside className="panel knowledge-network-inspector" aria-label="节点详情">
+    <aside className="panel knowledge-network-inspector" aria-label={t('节点详情')}>
       <h2><TechnicalText text={active.label} /></h2>
       <p><TechnicalText text={active.summary} /></p>
       <div className="actions wrap">
-        <button type="button" className="button primary" onClick={() => openCard(active.key)}>打开完整卡片</button>
-        <button type="button" className="button secondary" onClick={() => editCard(active.key)}><Pencil size={15} aria-hidden="true" />编辑卡片</button>
+        <button type="button" className="button primary" onClick={() => openCard(active.key)}>{t('打开完整卡片')}</button>
+        <button type="button" className="button secondary" onClick={() => editCard(active.key)}><Pencil size={15} aria-hidden="true" />{t('编辑卡片')}</button>
       </div>
       {[
         { title: '第一层 · 直接关联', nodes: direct },
@@ -312,7 +314,7 @@ export function KnowledgeNetwork({ nodes, links, selected, select, openCard, edi
       ].map(({ title, nodes }, index) => <section className="knowledge-network-related" key={title} data-layer={index + 1}>
         <h3>{title}<small>{nodes.length}</small></h3>
         {nodes.length ? <ul>{nodes.map(node => <li key={node.key}><button type="button" className="text-button" data-kind={node.kind}
-          onClick={() => focusNode(node)}><span>{node.label}</span></button></li>)}</ul> : <p className="muted">暂无这一层的关联。</p>}
+          onClick={() => focusNode(node)}><span>{node.label}</span></button></li>)}</ul> : <p className="muted">{t('暂无这一层的关联。')}</p>}
       </section>)}
     </aside>
   </div>

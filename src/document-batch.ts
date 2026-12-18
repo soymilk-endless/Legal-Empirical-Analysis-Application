@@ -146,7 +146,7 @@ export function documentValues(number: number, judgment?: Judgment): Cell[] {
 
 export function batchDataset(documents: ProcessedDocument[] = []): Dataset {
   return {
-    id: makeId(),
+    id: makeId(), detached: true,
     source: '裁判文书批处理',
     unit: '文书',
     variables: documentColumns.map(([id, name, type]) => ({ id, sourceName: name, name, type, codes: [], missing: [] })),

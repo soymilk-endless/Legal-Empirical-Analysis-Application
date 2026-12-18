@@ -96,6 +96,7 @@ jobs:
           path: release/Legal-Empirical-Analysis.html
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@v3
+        if: github.event.repository.has_pages == true
         with:
           path: dist
 
@@ -135,6 +136,7 @@ jobs:
           gh release edit "$tag" --draft=false --latest
 
   pages:
+    if: github.event.repository.has_pages == true
     runs-on: ubuntu-latest
     needs: [html]
     permissions:

@@ -1,11 +1,12 @@
+import { useTranslation } from './interface-language'
 import { TechnicalText } from './technical-text'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, FileUp, FolderOpen, Play, Plus } from 'lucide-react'
+import { ArrowDownToLine, FileUp, FolderOpen, Play, Plus, RefreshCw, Search } from 'lucide-react'
 import { documentColumns, documentNumber, documentValues } from './document-batch'
 import { batchExportOptions, batchProjectDataset, exportBatchPart, exportPartSize, type BatchExport } from './document-batch-export'
 import { loadBatchSource, runDocumentBatch } from './document-batch-run'
-import { addBatchFiles, createBatch, listBatches, onDocumentBatchRemoved, readBatchPage, readBatchRow, rowSourceKey, sourceKey, toggleBatchExclusion,
+import { addBatchFiles, countKey, createBatch, currentDetail, listBatches, onDocumentBatchRemoved, readBatchPage, readBatchRow, rowSourceKey, sourceKey, toggleBatchExclusion,
   type Batch, type BatchRow, type Counts, type ReadyRow } from './document-batch-store'
 import { collectDocuments, droppedDocuments, pickedDocuments, type DocumentInput } from './document-input'
 import { documentAccept, supportsLegacyWord } from './document-formats'
@@ -13,11 +14,17 @@ import { dataFileAccept, dataFileExtension, dataFileFormats } from './files'
 import { dateTime, numberText, type Dataset } from './research'
 import { Metrics, Modal, Paginated, PageHeading, errorMessage } from './ui'
 
-export function DocumentBatchPage({ importData, importTables, projectActions }: {
+import { documentTables, parseDocumentNumber, statusLabel, statusNames, type DocumentTable } from './document-observations'
+
+const DocumentBatchReview = lazy(() => import('./document-batch-review').then(m => ({ default: m.DocumentBatchReview })))
+
+export function DocumentBatchPage({ importData, importTables, projectActions, pendingWork }: {
+  pendingWork: (value: boolean) => void
   importData: (data: Dataset) => void
   importTables: (files: File[]) => void
   projectActions?: ReactNode
 }) {
+  const t = useTranslation()
   const [batches, setBatches] = useState<Batch[]>([])
   const [batch, setBatch] = useState<Batch>()
   const [ready, setReady] = useState(false)
@@ -29,6 +36,9 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
   const [scanning, setScanning] = useState<number>()
   const [dragging, setDragging] = useState(false)
   const [detail, setDetail] = useState<{ canonical?: ReadyRow; source: BatchRow; column?: string }>()
+  const [coding, setCoding] = useState<ReadyRow>()
+  const [number, setNumber] = useState('')
+  const [table, setTable] = useState<DocumentTable>('documents')
   const [kind, setKind] = useState<BatchExport>('csv')
   const [part, setPart] = useState(1)
   const [filter, setFilter] = useState<keyof Counts | ''>('')
@@ -57,6 +67,7 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
       files.current.clear()
       setBatch(undefined)
       setDetail(undefined)
+      setCoding(undefined)
       setNotice('')
     }
   }), [batch?.id])
@@ -87,6 +98,8 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
     setError('')
     setPart(1)
     setFilter('')
+    setNumber('')
+    setTable('documents')
   }
 
   function addInputs(inputs: Iterable<DocumentInput> | AsyncIterable<DocumentInput>) {
@@ -161,10 +174,16 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
     })
   }
 
-  function inspect(row: BatchRow, column?: string) {
+  function inspect(row: BatchRow | string, column?: string) {
+    if (!batch) return
     void action('other', async () => {
-      const canonical = row.status === 'duplicate' ? await readBatchRow(row.batchId, row.canonical) : row
-      setDetail({ canonical: canonical?.status === 'ready' ? canonical : undefined, source: row, column })
+      const index = typeof row === 'string' ? parseDocumentNumber(row) : row.number
+      if (!index || index > batch.total) throw new Error('请输入当前批次的文书编号，例如 W0001。')
+      const source = await readBatchRow(batch.id, index)
+      if (!source) throw new Error('文书记录已变化，请重新打开批次。')
+      const canonical = source.status === 'duplicate' ? await readBatchRow(source.batchId, source.canonical) : source
+      if (column === 'coding' && source.status === 'ready') setCoding(source)
+      else setDetail({ canonical: canonical?.status === 'ready' ? canonical : undefined, source, column })
     })
   }
 
@@ -185,9 +204,15 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
   const oldCount = Math.max(0, extracted - (batch?.excerptCount ?? 0))
   const partCount = batch ? Math.max(1, Math.ceil(batch.total / exportPartSize)) : 1
   const disabled = !ready || !!working
+  const inProgress = !!(working || coding || scanning !== undefined || counts?.pending && files.current.size)
+  useEffect(() => pendingWork(inProgress), [inProgress, pendingWork])
+  const criminal = counts && (counts.passed || counts.review)
+  const output = table === 'audit' || extracted && (table === 'documents' || criminal) ? table : extracted ? 'documents' : 'audit'
+  const detailed = output === 'offenses' || output === 'sentences'
+  const canOutput = !disabled && (!detailed || !!counts?.passed)
 
   return <>
-    <PageHeading title="数据预处理" actions={<>
+    <PageHeading compact title={t('数据预处理')} actions={<>
       <input type="file" ref={filePicker} accept={`${dataFileAccept},${documentAccept()},.zip`} multiple hidden
         onChange={event => {
           if (event.currentTarget.files?.length) void routeInputs(pickedDocuments(event.currentTarget.files))
@@ -198,18 +223,18 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
           if (event.currentTarget.files?.length) void routeInputs(pickedDocuments(event.currentTarget.files))
           event.currentTarget.value = ''
         }} />
-      <button type="button" className="button secondary" onClick={() => filePicker.current?.click()} disabled={!!working}>
-        <Plus size={17} />选择文件
+      <button type="button" className="button secondary" onClick={() => filePicker.current?.click()} disabled={disabled}>
+        <Plus size={17} />{t('选择文件')}
       </button>
-      <button type="button" className="button secondary" onClick={() => folderPicker.current?.click()} disabled={!!working}>
-        <FolderOpen size={17} />选择文件夹
+      <button type="button" className="button secondary" onClick={() => folderPicker.current?.click()} disabled={disabled}>
+        <FolderOpen size={17} />{t('选择文件夹')}
       </button>
       {!!counts?.pending && <button type="button" className="button primary" onClick={() => run('pending')} disabled={disabled}>
-        <Play size={16} />{processed ? '继续处理' : '开始处理'}
+        <Play size={16} />{processed ? t('继续处理') : t('开始处理')}
       </button>}
       {projectActions}
-    </>} />
-    <section className={`panel project-drop${dragging ? ' dragging' : ''}`} aria-label="预处理文件投放区"
+    </>}>{t('整理多个工作表，或从裁判文书中摘取研究字段。')}</PageHeading>
+    <section className={`panel project-drop${dragging ? ' dragging' : ''}`} aria-label={t('预处理文件投放区')}
       onDragEnter={event => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
@@ -235,28 +260,34 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
       <div className="project-drop-content">
         <span className="small-tile"><FileUp size={22} aria-hidden="true" /></span>
         <div className="project-drop-text">
-          <h2>{dragging ? '松开以添加文件' : '拖入文件、文件夹或文书 ZIP'}</h2>
-          <p className="muted"><TechnicalText text={`表格可导入项目工作表，支持 ${dataFileFormats}。裁判文书支持带文字层的 PDF、${supportsLegacyWord() ? 'DOCX、DOC' : 'DOCX'}、Markdown 和 TXT。`} /></p>
-          {scanning !== undefined && <p role="status">{scanning ? `已识别 ${numberText(scanning)} 份文书，正在添加…` : '正在读取文件和压缩包…'}</p>}
+          <h2>{dragging ? t('松开以添加文件') : t('拖入文件、文件夹或文书 ZIP')}</h2>
+          <p className="muted">{t('表格支持 {formats}。文书支持带文字层的 PDF、{word}、Markdown 和 TXT。', {
+            formats: dataFileFormats, word: supportsLegacyWord() ? 'DOCX、DOC' : 'DOCX',
+          })}</p>
+          {scanning !== undefined && <p role="status">{scanning ? `已识别 ${numberText(scanning)} 份文书，正在添加…` : t('正在读取文件和压缩包…')}</p>}
         </div>
       </div>
     </section>
     {!!batches.length && <div className="actions wrap batch-controls">
-      <label className="batch-select">批次
-        <select value={batch?.id ?? ''} onChange={event => select(event.target.value)} disabled={disabled}>
-          <option value="">新批次</option>
+      <label className="batch-select batch-picker">{t('批次')}
+        <select aria-label={t('批次')} value={batch?.id ?? ''} onChange={event => select(event.target.value)} disabled={disabled}>
+          <option value="">{t('新批次')}</option>
           {batches.map(record => <option value={record.id} key={record.id}>{record.label} · {record.total} 份</option>)}
         </select>
       </label>
-      {!!batch && <button type="button" className="button secondary" disabled={disabled} onClick={() => select('')}>新建批次</button>}
+      {!!batch && <>
+        <button type="button" className="button secondary" disabled={disabled} onClick={() => select('')}>{t('新建批次')}</button>
+        <button type="button" className="icon-button" title={t('刷新批次')} aria-label={t('刷新批次')} disabled={disabled}
+          onClick={() => void action('other', () => refresh(batch.id))}><RefreshCw size={16} /></button>
+      </>}
     </div>}
-    {!ready && !error && <p className="notice" role="status">正在读取本地批次…</p>}
+    {!ready && !error && <p className="notice" role="status">{t('正在读取本地批次…')}</p>}
     {error && <div className="error storage-issue" role="alert">
       <span>{error}</span>
       {!ready && <button type="button" className="button secondary" onClick={() => {
         setError('')
         setReadAttempt(attempt => attempt + 1)
-      }}>重试读取批次</button>}
+      }}>{t('重试读取批次')}</button>}
     </div>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {batch && counts ? <>
@@ -264,45 +295,58 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
         { label: '文书总数', value: batch.total },
         { label: '已摘取', value: extracted },
         { label: '待处理', value: counts.pending },
+        ...(counts.review ? [{ label: '刑事待复核', value: counts.review }] : []),
         ...(counts.failed ? [{ label: '处理失败', value: counts.failed }] : []),
         ...(counts.excluded ? [{ label: '已排除', value: counts.excluded }] : []),
       ]} />
       {running && <div className="panel batch-progress">
         <div>
-          <p role="status">{stopping ? '当前文件完成后暂停' : `已处理 ${processed} / ${activeTotal}`}</p>
-          <progress value={processed} max={activeTotal || 1} aria-label="文书处理进度" />
+          <p role="status">{stopping ? t('当前文件完成后暂停') : `已处理 ${processed} / ${activeTotal}`}</p>
+          <progress value={processed} max={activeTotal || 1} aria-label={t('文书处理进度')} />
         </div>
         <button type="button" className="button secondary" disabled={stopping} onClick={() => {
           stop.current = true
           setStopping(true)
-        }}>处理完当前文件后暂停</button>
+        }}>{t('处理完当前文件后暂停')}</button>
       </div>}
       <section className="panel">
         <div className="panel-header wrap">
-          <h2>文书摘取</h2>
-          {(!!counts.failed || !!counts.pending || !!counts.excluded || !!counts.duplicate) && <label className="batch-select">显示
-            <select data-tip-options value={activeFilter} onChange={event => setFilter(event.target.value as keyof Counts | '')}>
-              <option value="">全部文书</option>
-              {!!counts.failed && <option value="failed">处理失败</option>}
-              {!!counts.pending && <option value="pending">待处理</option>}
-              {!!counts.duplicate && <option value="duplicate">已关联的重复文书</option>}
-              {!!counts.excluded && <option value="excluded">已排除</option>}
-            </select>
-          </label>}
+          <h2>{t('文书摘取')}</h2>
+          <form className="batch-locate" onSubmit={event => { event.preventDefault(); inspect(number) }}>
+            <input type="search" aria-label={t('文书编号')} placeholder={t('输入编号定位')} value={number}
+              onChange={e => setNumber(e.target.value)} maxLength={30} />
+            <button type="submit" className="icon-button" aria-label={t('定位文书')} title={t('定位文书')} disabled={disabled || !number.trim()}>
+              <Search size={16} /></button>
+          </form>
+          <select aria-label={t('按处理状态筛选')} className="batch-state" value={activeFilter}
+            onChange={event => setFilter(event.target.value as keyof Counts | '')}>
+            <option value="">{t('全部文书')} · {numberText(batch.total)}</option>
+            {(['pending', 'review', 'passed', 'outside', 'failed', 'duplicate', 'excluded'] as const).map(key =>
+              !!counts[key] && <option key={key} value={key}>{t(key === 'outside' ? '其他已摘取文书' : statusNames[key])} · {numberText(counts[key] ?? 0)}</option>)}
+          </select>
           {!!counts.failed && <button type="button" className="button secondary" disabled={disabled}
-            onClick={() => run('retry')}>重试失败文书</button>}
+            onClick={() => run('retry')}>{t('重试失败文书')}</button>}
           {!!oldCount && <button type="button" className="button secondary" disabled={disabled}
             onClick={() => run('refresh')}>补摘旧记录（{numberText(oldCount)}）</button>}
         </div>
-        {!!oldCount && <p className="table-note">旧记录的正文缺列时，拖入原文件重新关联，再点击「补摘旧记录」。</p>}
+        {!!oldCount && <p className="table-note">{t('旧记录的正文缺列时，拖入原文件重新关联，再点击「补摘旧记录」。')}</p>}
         <Paginated key={`${batch.id}:${activeFilter}`} count={activeFilter ? counts[activeFilter] ?? 0 : batch.total}>{(start, end) =>
           <BatchTable batch={batch} start={start} end={end} filter={activeFilter || undefined} disabled={disabled} inspect={inspect} />
         }</Paginated>
       </section>
-      {!!extracted && <section className="panel batch-output">
-        <div className="panel-header"><h2>导出与导入项目</h2></div>
+      {batch.total > 0 && <section className="panel batch-output">
+        <div className="panel-header"><h2>{t('导出与导入项目')}</h2></div>
         <div className="actions wrap batch-controls">
-          <label className="batch-select">导出格式<select data-tip-options value={kind} disabled={disabled}
+          <label className="batch-select">{t('数据表')}<select aria-label={t('选择输出表')} value={output} disabled={disabled}
+            onChange={e => { setTable(e.target.value as DocumentTable); setPart(1) }}>
+            {!!extracted && <option value="documents">{t(documentTables.documents)}</option>}
+            {!!criminal && <>
+              <option value="offenses">{t('单罪裁判')}</option>
+              <option value="sentences">{t('刑罚明细')}</option>
+            </>}
+            <option value="audit">{t('处理清单')}</option>
+          </select></label>
+          <label className="batch-select">{t('导出格式')}<select data-tip-options value={kind} disabled={disabled}
             onChange={event => { setKind(event.target.value as BatchExport); setPart(1) }}>
             {batchExportOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </select></label>
@@ -310,18 +354,32 @@ export function DocumentBatchPage({ importData, importTables, projectActions }: 
             <input type="number" min={1} max={partCount} value={part} disabled={disabled}
               onChange={event => setPart(event.target.valueAsNumber || 1)} />
           </label>}
-          <button type="button" className="button secondary" disabled={disabled || part < 1 || part > partCount || !Number.isInteger(part)}
-            onClick={() => void action('other', async () => setNotice(await exportBatchPart(batch, kind, part)))}>
-            <ArrowDownToLine size={16} /><TechnicalText text={partCount > 1 ? '下载所选分片' : '下载'} passive />
+          <button type="button" className="button secondary" disabled={!canOutput || part < 1 || part > partCount || !Number.isInteger(part)}
+            onClick={() => void action('other', async () => setNotice(await exportBatchPart(batch, kind, part, output)))}>
+            <ArrowDownToLine size={16} /><TechnicalText text={partCount > 1 ? t('下载所选分片') : t('下载')} passive />
           </button>
-          <button type="button" className="button primary" disabled={disabled}
-            onClick={() => void action('other', async () => importData(await batchProjectDataset(batch)))}>
-            导入项目
+          <button type="button" className="button primary" disabled={!canOutput}
+            onClick={() => void action('other', async () => importData(await batchProjectDataset(batch, output)))}>
+            {t('导入项目')}
           </button>
         </div>
+        <p className="table-note">{t(output === 'documents' ? '每份已摘取文书一行，共九列。' :
+          output === 'audit' ? '每份文书一行，含处理状态和纳入数量，省略文件名与正文。' :
+          output === 'offenses' ? '仅纳入已通过的刑事明细，每项单罪裁判一行，含无罪与免罚。' :
+          '仅纳入已通过的刑事明细，每项刑罚一行。宣告刑和决定执行刑须分开统计。')}
+          {' '}{t('列表筛选只影响查看，导入项目使用整个批次。')}
+          {partCount > 1 && ' ' + t('每个下载分片按原编号划分，最多含 100 份文书。')}</p>
       </section>}
     </> : null}
-    {detail && <ExtractionDialog key={detail.source.number} {...detail} files={files.current} close={() => setDetail(undefined)}
+    {coding && <Suspense fallback={<p role="status">{t('正在读取复核记录…')}</p>}>
+      <DocumentBatchReview key={coding.number} sourceRow={coding} row={coding} files={files.current}
+        onSaved={(updated, row) => {
+          setBatch(updated)
+          setBatches(all => all.map(item => item.id === updated.id ? updated : item))
+          setCoding(row)
+        }} close={() => setCoding(undefined)} />
+    </Suspense>}
+    {detail && <ExtractionDialog review={row => { setDetail(undefined); setCoding(row) }} key={detail.source.number} {...detail} files={files.current} close={() => setDetail(undefined)}
       retry={number => { setDetail(undefined); run('retry', number) }}
       exclude={row => { setDetail(undefined); exclude(row) }}
       refresh={number => { setDetail(undefined); run('refresh', number) }} />}
@@ -332,6 +390,7 @@ function BatchTable({ batch, start, end, filter, disabled, inspect }: {
   batch: Batch; start: number; end: number; filter?: keyof Counts; disabled: boolean
   inspect: (row: BatchRow, column?: string) => void
 }) {
+  const t = useTranslation()
   const [data, setData] = useState<{ start: number; batchId: string; rows: BatchRow[] }>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -345,15 +404,23 @@ function BatchTable({ batch, start, end, filter, disabled, inspect }: {
     return () => { ignore = true }
   }, [batch, start, end, filter])
   const rows = data?.start === start && data.batchId === batch.id ? data.rows : []
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label="裁判文书摘取表">
+  return <div className="table-scroll" tabIndex={0} role="region" aria-label={t('裁判文书摘取表')}>
     <table className="batch-extract-table">
-      <thead><tr>{documentColumns.map(([id, name]) => <th scope="col" key={id}><TechnicalText text={name} /></th>)}</tr></thead>
+      <thead><tr><th scope="col">{t('编号')}</th><th scope="col">{t('处理状态')}</th>{documentColumns.slice(1).map(([id, name]) => <th scope="col" key={id}><TechnicalText text={name} /></th>)}</tr></thead>
       <tbody>{rows.map(row => {
         const values = documentValues(row.number, row.status === 'ready' ? row.analysis.judgment : undefined)
         return <tr key={row.number}>
           <th scope="row"><button type="button" className="text-button" disabled={disabled} title={row.path}
             onClick={() => inspect(row)}>{values[0]}</button></th>
-          {documentColumns.slice(1).map(([id, label], index) => {
+          <td className="batch-status" data-kind={countKey(row)}>
+            {row.status === 'ready' && currentDetail(row).state !== '范围外' ?
+              <button type="button" className="text-button" aria-label={t('复核 {id}', { id: values[0] ?? '' })}
+                disabled={disabled} onClick={() => inspect(row, 'coding')}>{t(statusLabel(row))} ↗</button> :
+              <span>{t(statusLabel(row))}</span>}
+          </td>
+          {row.status !== 'ready' ? <td colSpan={8} className="batch-not-ready">
+            <span>{row.name}</span>{row.status === 'failed' && <small>{row.message}</small>}
+          </td> : documentColumns.slice(1).map(([id, label], index) => {
             const value = values[index + 1]
             const full = value === null ? '' : String(value)
             const long = id === 'title' || index >= 4
@@ -371,11 +438,14 @@ function BatchTable({ batch, start, end, filter, disabled, inspect }: {
   </div>
 }
 
-function ExtractionDialog({ canonical, source, column, files, close, retry, exclude, refresh }: {
+function ExtractionDialog({ canonical, source, column, files, close, retry, exclude, refresh, review }: {
+  review: (row: ReadyRow) => void
   canonical?: ReadyRow; source: BatchRow; column?: string; files: Map<string, File>; close: () => void
   retry: (number: number) => void; exclude: (row: BatchRow) => void; refresh: (number: number) => void
 }) {
+  const t = useTranslation()
   const [original, setOriginal] = useState('')
+  const picker = useRef<HTMLInputElement>(null)
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
   const values = documentValues(source.number, canonical?.analysis.judgment)
@@ -384,12 +454,13 @@ function ExtractionDialog({ canonical, source, column, files, close, retry, excl
   const title = index === undefined ? documentNumber(source.number) + ' 文书摘取' : documentColumns[index][1]
   const message = source.status === 'failed' ? source.message : source.status === 'excluded' ? '此文书已排除。' :
     source.status === 'pending' ? '此文书待处理。' : ''
-  async function showSource() {
+  async function showSource(replacement?: File) {
     setReading(true)
     setError('')
     try {
-      const row = files.has(rowSourceKey(source)) ? source : canonical ?? source
-      const document = await loadBatchSource(row, files)
+      const row = canonical ?? source
+      const document = await loadBatchSource(row, files, replacement)
+      if (replacement) files.set(rowSourceKey(row), replacement)
       setOriginal(document.text)
     } catch (problem) { setError(errorMessage(problem)) }
     finally { setReading(false) }
@@ -398,25 +469,38 @@ function ExtractionDialog({ canonical, source, column, files, close, retry, excl
   return <Modal title={title} close={close} className="batch-review-dialog">
     <div className="dialog-body form-stack">
       <p className="muted">{source.path}</p>
+      {canonical && <input ref={picker} type="file" accept={documentAccept()} hidden onChange={e => {
+        const file = e.currentTarget.files?.[0]
+        e.currentTarget.value = ''
+        if (file) void showSource(file)
+      }} />}
+      {canonical && !canonical.sourceDigest &&
+        <small className="muted">{t('此记录没有内容校验值，重新关联时仅比对文件名、大小和修改时间。')}</small>}
       {source.status === 'duplicate' && <p className="muted">旧批次中的重复文书，原记录 {documentNumber(source.canonical)}。</p>}
       {message && <p className={source.status === 'failed' ? 'error' : 'notice'}>{message}</p>}
+      {canonical && canonical.analysis.judgment.issues.length > 0 &&
+        <p className="notice">{canonical.analysis.judgment.issues.join('、')}</p>}
       {canonical && (index !== undefined
-        ? <p className="batch-extracted-content">{values[index] ?? '未摘取到内容。'}</p>
+        ? <p className="batch-extracted-content">{values[index] ?? t('未摘取到内容。')}</p>
         : <dl className="batch-extracted-fields">{documentColumns.map(([id, label], i) => <div key={id}>
           <dt><TechnicalText text={label} /></dt><dd>{values[i] ?? '—'}</dd>
         </div>)}</dl>)}
       {error && <p className="error" role="alert">{error}</p>}
-      {original && <section><h3>原文</h3><textarea className="batch-source-box" readOnly value={original} rows={14} aria-label="文书原文" /></section>}
+      {original && <section><h3>{t('原文')}</h3><textarea className="batch-source-box" readOnly value={original} rows={14} aria-label={t('文书原文')} /></section>}
     </div>
     <div className="dialog-actions wrap">
+      {canonical && currentDetail(canonical).state !== '范围外' &&
+        <button type="button" className="button secondary" disabled={reading} onClick={() => review(canonical)}>{t('复核刑事明细')}</button>}
       {canonical && <button type="button" className="button secondary" disabled={reading}
-        onClick={() => original ? setOriginal('') : void showSource()}>{reading ? '正在读取…' : original ? '收起原文' : '查看原文'}</button>}
+        onClick={() => picker.current?.click()}>{t('重新选择原文件')}</button>}
+      {canonical && <button type="button" className="button secondary" disabled={reading}
+        onClick={() => original ? setOriginal('') : void showSource()}>{reading ? t('正在读取…') : original ? t('收起原文') : t('查看原文')}</button>}
       {canonical && !canonical.analysis.judgment.extract && source.status === 'ready' &&
-        <button type="button" className="button secondary" disabled={reading} onClick={() => refresh(source.number)}>补摘此文书</button>}
-      {source.status === 'failed' && <button type="button" className="button secondary" onClick={() => retry(source.number)}>重试</button>}
+        <button type="button" className="button secondary" disabled={reading} onClick={() => refresh(source.number)}>{t('补摘此文书')}</button>}
+      {source.status === 'failed' && <button type="button" className="button secondary" onClick={() => retry(source.number)}>{t('重试')}</button>}
       {(source.status === 'pending' || source.status === 'excluded') && <button type="button" className="button secondary"
-        onClick={() => exclude(source)}>{source.status === 'excluded' ? '恢复处理' : '排除文书'}</button>}
-      <button type="button" className="button primary" onClick={close}>关闭</button>
+        onClick={() => exclude(source)}>{source.status === 'excluded' ? t('恢复处理') : t('排除文书')}</button>}
+      <button type="button" className="button primary" onClick={close}>{t('关闭')}</button>
     </div>
   </Modal>
 }

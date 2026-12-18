@@ -25,3 +25,22 @@ fn write_table(pasteboard: &NSPasteboard, text: &str, html: Option<&str>) -> Res
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_rich_table_with_plain_markdown() {
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let html_type = unsafe { NSPasteboardTypeHTML };
+        let text_type = unsafe { NSPasteboardTypeString };
+        let html = "<table><tr><td>均值</td><td>1.5</td></tr></table>";
+        write_table(&board, "均值\t1.5", Some(html)).unwrap();
+        assert_eq!(board.dataForType(html_type).unwrap().to_vec(), html.as_bytes());
+        assert_eq!(board.stringForType(text_type).unwrap().to_string(), "均值\t1.5");
+
+        write_table(&board, "| 均值 | 1.5 |", None).unwrap();
+        assert!(board.stringForType(html_type).is_none());
+        assert_eq!(board.stringForType(text_type).unwrap().to_string(), "| 均值 | 1.5 |");
+    }
+}

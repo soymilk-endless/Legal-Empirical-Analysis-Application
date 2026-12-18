@@ -1,22 +1,37 @@
+import { useTranslation } from './interface-language'
 import { ChevronRight } from 'lucide-react'
 import { TechnicalText } from './technical-text'
 import { useEffect, useRef, useState } from 'react'
 
 type MenuLabel = { label: string; divider?: boolean }
-type MenuAction = MenuLabel & ({ action?: () => void; disabled?: boolean } | { href: string; filename?: string })
+type MenuAction = MenuLabel & ({ action?: () => void; disabled?: boolean } | { href: string })
 type ProjectMenuItem = MenuAction | (MenuLabel & { items: MenuAction[] })
 export type ProjectMenuGroup = { name: string; items: ProjectMenuItem[] }
 
 export function ProjectMenu({ groups }: { groups: ProjectMenuGroup[] }) {
+  const t = useTranslation()
   const [open, setOpen] = useState('')
   const [branch, setBranch] = useState('')
   const menu = useRef<HTMLElement>(null)
   const pendingFocus = useRef('')
   const branchButtons = useRef(new Map<string, HTMLButtonElement>())
   const branchLists = useRef(new Map<string, HTMLUListElement>())
+  const enterList = useRef<'first' | 'last' | undefined>(undefined)
+
+  function options(parent: HTMLElement) {
+    return Array.from(parent.querySelectorAll<HTMLElement>(':scope > li > button:not(:disabled), :scope > li > a[href]'))
+  }
+
+  useEffect(() => {
+    if (!open || !enterList.current) return
+    const list = menu.current?.querySelector<HTMLElement>('.project-menu-list:not([hidden])')
+    if (list) options(list).at(enterList.current === 'last' ? -1 : 0)?.focus()
+    enterList.current = undefined
+  }, [open])
 
   function close() {
     pendingFocus.current = ''
+    enterList.current = undefined
     setOpen('')
     setBranch('')
   }
@@ -46,19 +61,56 @@ export function ProjectMenu({ groups }: { groups: ProjectMenuGroup[] }) {
   }, [open])
 
   function renderAction(item: MenuAction) {
-    const label = <span className="project-menu-label"><TechnicalText text={item.label} passive /></span>
-    return 'href' in item ? <a href={item.href} download={item.filename ?? true} onClick={close}>{label}</a> :
+    const label = <span className="project-menu-label"><TechnicalText text={t(item.label)} passive /></span>
+    return 'href' in item ? <a href={item.href} download onClick={close}>{label}</a> :
       <button type="button" disabled={!item.action || item.disabled} onClick={() => {
         close()
         item.action?.()
-      }}>{label}{!item.action && <small>待开放</small>}</button>
+      }}>{label}{!item.action && <small>{t('待开放')}</small>}</button>
   }
 
-  return <nav ref={menu} className="project-menubar" aria-label="项目功能菜单"
+  return <nav ref={menu} className="project-menubar" aria-label={t('项目功能菜单')}
     onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close()
     }}
     onKeyDown={event => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+      const target = event.target as HTMLElement
+      const list = target.closest<HTMLElement>('ul')
+      const key = event.key
+      if (list && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key)) {
+        event.preventDefault()
+        const choices = options(list)
+        const index = choices.indexOf(target)
+        const next = key === 'Home' ? 0 : key === 'End' ? choices.length - 1 :
+          (index + (key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length
+        if (list.classList.contains('project-menu-list')) setBranch('')
+        choices[next]?.focus()
+        return
+      }
+      const group = target.closest<HTMLElement>('.project-menu-group')
+      if (group && target.matches('.project-menu-trigger') && (key === 'ArrowUp' || key === 'ArrowDown')) {
+        event.preventDefault()
+        const items = group.querySelector<HTMLElement>('.project-menu-list')!
+        if (!items.hidden) options(items).at(key === 'ArrowUp' ? -1 : 0)?.focus()
+        else {
+          enterList.current = key === 'ArrowUp' ? 'last' : 'first'
+          target.click()
+        }
+        return
+      }
+      if (group && (key === 'ArrowLeft' || key === 'ArrowRight') && !list?.classList.contains('project-submenu')) {
+        event.preventDefault()
+        const triggers = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.project-menu-trigger'))
+        const index = triggers.findIndex(trigger => group.contains(trigger))
+        const next = triggers[(index + (key === 'ArrowLeft' ? -1 : 1) + triggers.length) % triggers.length]
+        next.focus()
+        if (open) {
+          if (list) enterList.current = 'first'
+          next.click()
+        }
+        return
+      }
       if (event.key !== 'Escape' || !open) return
       event.preventDefault()
       event.stopPropagation()
@@ -75,7 +127,7 @@ export function ProjectMenu({ groups }: { groups: ProjectMenuGroup[] }) {
       const nested = items.some(item => 'items' in item)
       return <div className="project-menu-group" key={name}>
         <button type="button" className="project-menu-trigger" aria-expanded={name === open} aria-controls={id}
-          onClick={() => { if (name === open) close(); else { setBranch(''); setOpen(name) } }}>{name}</button>
+          onClick={() => { if (name === open) close(); else { setBranch(''); setOpen(name) } }}>{t(name)}</button>
         <ul className="project-menu-list" id={id} hidden={open !== name} data-nested={nested}>
           {items.map((item, index) => {
             const subId = id + '-' + index
@@ -91,15 +143,15 @@ export function ProjectMenu({ groups }: { groups: ProjectMenuGroup[] }) {
                   else showBranch(subId)
                 }}
                 onKeyDown={event => {
-                  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                  if (event.key === 'ArrowRight') {
                     event.preventDefault(); showBranch(subId, true)
                   }
                 }}>
-                <span className="project-menu-label"><TechnicalText text={item.label} passive /></span>
+                <span className="project-menu-label"><TechnicalText text={t(item.label)} passive /></span>
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
               <ul className="project-submenu" id={subId} hidden={branch !== subId}
-                aria-label={item.label} ref={element => { if (element) branchLists.current.set(subId, element); else branchLists.current.delete(subId) }}
+                aria-label={t(item.label)} ref={element => { if (element) branchLists.current.set(subId, element); else branchLists.current.delete(subId) }}
                 onKeyDown={event => {
                   if (event.key === 'ArrowLeft') {
                     event.preventDefault()

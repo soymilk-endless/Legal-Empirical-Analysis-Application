@@ -10,8 +10,11 @@ import { textbookConcepts } from './knowledge-textbook-concepts'
 import { textbookFormulas } from './knowledge-textbook-formulas'
 import { textbookMethods } from './knowledge-textbook-methods'
 import { revisedCardReferences } from './knowledge-textbook-source'
+import { interdisciplinaryCards } from './knowledge-cross'
+import { isKnowledgeModule, subjectOf } from './knowledge-subjects'
+import type { KnowledgeModule } from './knowledge-subjects'
 
-type CardTitle = { key: string; label: string }
+type CardTitle = { key: string; label: string; subject?: KnowledgeModule }
 export type KnowledgeCard = CardTitle & (
   | { kind: 'concept'; meaning: string; example: string; practice: string }
   | { kind: 'method'; group: MethodGroup; purpose: string; question: string; inputs: string; reading: string; context: string }
@@ -42,6 +45,7 @@ const builtInCards: KnowledgeCard[] = [
   ...formulas.map(({ id, label, lines, note }): KnowledgeCard => ({
     key: 'formula:' + id, kind: 'formula', label, lines, note, ...explanations[id],
   })),
+  ...interdisciplinaryCards.map(({ related: _related, aliases: _aliases, ...card }) => card),
   ...textbookCards.map(({ reference: _reference, related: _related, aliases: _aliases, ...card }) => card),
 ]
 
@@ -49,7 +53,7 @@ const searchAliases = new Map([
   ...concepts.map(({ id, aliases }): [string, string] => ['concept:' + id, aliases ?? '']),
   ...methodIds.map((id): [string, string] => ['method:' + id, [id, methodGuides[id].aliases].filter(Boolean).join(' ')]),
   ...formulas.map(({ id }): [string, string] => ['formula:' + id, id]),
-  ...textbookCards.map(({ key, aliases }): [string, string] => [key, aliases ?? '']),
+  ...[...textbookCards, ...interdisciplinaryCards].map(({ key, aliases }): [string, string] => [key, aliases ?? '']),
 ])
 const builtInKeys = new Set(builtInCards.map(item => item.key))
 export const isBuiltInCard = (key: string) => builtInKeys.has(key)
@@ -57,7 +61,7 @@ const builtInLinks: KnowledgeEdge[] = [
   ...methodIds.flatMap(method => conceptsForMethods[method].map((id): KnowledgeEdge => ['concept:' + id, 'method:' + method])),
   ...formulas.flatMap(formula => formula.methods.map((method): KnowledgeEdge => ['method:' + method, 'formula:' + formula.id])),
   ...Object.entries(conceptRelations).flatMap(([id, targets]) => targets.map((target): KnowledgeEdge => ['concept:' + id, 'concept:' + target])),
-  ...textbookCards.flatMap(({ key, related }) => related.map((target): KnowledgeEdge => [key, target])),
+  ...[...textbookCards, ...interdisciplinaryCards].flatMap(({ key, related }) => related.map((target): KnowledgeEdge => [key, target])),
 ]
 
 export function emptyCard(kind: KnowledgeCard['kind']): KnowledgeCard {
@@ -100,6 +104,8 @@ function isCard(value: unknown): value is KnowledgeCard {
   if (!value || typeof value !== 'object') return false
   const item = value as Record<string, unknown>
   const { kind, key, label } = item
+  if (item.subject !== undefined && !isKnowledgeModule(item.subject)) return false
+  if (kind === 'method' && item.subject && item.subject !== 'statistics') return false
   if (typeof key !== 'string' || !key.startsWith(`${kind}:`) || typeof label !== 'string' || !label.trim()) return false
   if (kind === 'concept') return typeof item.meaning === 'string' && typeof item.example === 'string' && typeof item.practice === 'string'
   if (kind === 'method') return methodGroups.some(group => group === item.group) &&
@@ -158,10 +164,11 @@ export function restoreKnowledgeCard(key: string) {
   return writeKnowledgeEdits({ ...stored, hidden: stored.hidden?.filter(item => item !== key) })
 }
 
-export function knowledgeCatalog(edits: KnowledgeEdits, includeHidden = false) {
+export function knowledgeCatalog(edits: KnowledgeEdits, includeHidden = false, subject?: KnowledgeModule) {
   const byKey = new Map(builtInCards.map(item => [item.key, item]))
   for (const card of edits.cards) byKey.set(card.key, card)
   if (!includeHidden) for (const key of edits.hidden ?? []) byKey.delete(key)
+  if (subject) for (const [key, card] of byKey) if (subjectOf(card) !== subject) byKey.delete(key)
   const edges = new Map(baseEdges)
   for (const { edge, connected } of edits.links) {
     if (connected) edges.set(edgeKey(edge), edge)

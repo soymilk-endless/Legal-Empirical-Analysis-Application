@@ -1,10 +1,13 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from './interface-language'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Filter, Info } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, FileDown, FilePlus2, Filter, FilterX, Info,
+  ListChecks, PanelLeft, Plus, Redo2, Search, Sigma, Undo2 } from 'lucide-react'
 import { PageSizeContext } from './preferences'
 import { numberText, validValue } from './research'
 import type { Dataset, RecordRow } from './research'
 import { TechnicalText } from './technical-text'
+import { CheckDialog } from './worksheet-check-dialog'
 import { errorMessage } from './ui'
 import { useWorksheetSizing, WorksheetResizeHandle } from './worksheet-sizing'
 import type { WorksheetAxis } from './worksheet-sizing'
@@ -15,15 +18,16 @@ import { ColumnFilterDialog, ColumnDetailDialog, WorksheetAddressDialog, Workshe
 import { batchCellLimit, cellText, filterWorksheet, parseClipboard, selectionBounds, serializeClipboard,
   sheetColumns, sortWorksheet } from './worksheet-view'
 import type { ColumnFilter, Selection, SheetColumn, SheetPoint, SortColumn } from './worksheet-view'
+import { changeStructure, type EntryChange } from './worksheet-structure'
 import type { WorksheetChange, WorksheetEdit } from './workbook-sync'
 
 export type WorksheetAction = 'sort' | 'find' | 'columns' | 'locate' | 'filter' | 'freeze' | 'undo' | 'redo' | 'copy'
   | 'copy-headers' | 'copy-display' | 'paste' | 'clear' | 'inspect' | 'select-all' | 'width' | 'height' | 'fit-width'
   | 'fit-height' | 'reset-height' | 'reset-sort' | 'reset-filters' | 'search-data' | 'labels' | 'fill-down' | 'fill-right'
-  | 'hide-columns' | 'show-columns' | 'view-cell' | 'info'
-export type WorksheetCommand = { action: WorksheetAction; serial: number }
+  | 'hide-columns' | 'show-columns' | 'view-cell' | 'info' | 'check'
+export type WorksheetCommand = { action: WorksheetAction; serial: number; row?: number; column?: string; notice?: string; change?: EntryChange }
 type Layout = { hidden: string[]; frozen: boolean }
-type History = { before: WorksheetEdit[]; after: WorksheetEdit[]; label: string }
+type History = { before: WorksheetEdit[]; after: WorksheetEdit[]; label: string } | { change: EntryChange; label: string }
 type ContextTarget = { kind: 'cell' | 'row' | 'column' | 'corner'; point: SheetPoint; x: number; y: number }
 
 function readLayout(key: string): Layout {
@@ -47,10 +51,13 @@ function idealWidth(column: SheetColumn, rows: RecordRow[], labels: boolean, lim
   return width
 }
 
-export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSearch, viewRestricted, searchKey, workbookStatus, showInfo }: {
+export type SheetActions = { restructure: (next: Dataset) => void; create: () => void; append: () => void; variables: () => void; compute: () => void; download?: () => void }
+export function WorksheetGrid({ data, tools, openImport, search, sourceRows, labels, edit, command, resetSearch, viewRestricted, searchKey, workbookStatus, showInfo }: {
+  tools: SheetActions; openImport: () => void; search: () => void
   data: Dataset; sourceRows: RecordRow[]; labels: boolean; edit: (changes: WorksheetEdit[], restore?: boolean) => WorksheetChange
   command?: WorksheetCommand; resetSearch: () => void; viewRestricted: boolean; searchKey: string; workbookStatus: string; showInfo: () => void
 }) {
+  const t = useTranslation()
   const { worksheetPageSize, tableDensity } = useContext(PageSizeContext)
   const rowHeight = tableDensity === 'comfortable' ? 43 : 32
   const layoutKey = 'legal-empirical-workbench.worksheet-layout.' + data.id
@@ -59,6 +66,7 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
   const [filters, setFilters] = useState<Record<string, ColumnFilter>>({})
   const [selection, setSelection] = useState<Selection>()
   const [page, setPage] = useState(0)
+  const [checking, setChecking] = useState(false)
   const [detailColumn, setDetailColumn] = useState('')
   const [columnMenu, setColumnMenu] = useState('')
   const [dialog, setDialog] = useState<'find' | 'columns' | 'paste' | 'locate'>()
@@ -78,6 +86,7 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
   const dragged = useRef<{ point: SheetPoint; moved: boolean } | undefined>(undefined)
   const cancelled = useRef(false)
   const appliedCommand = useRef(0)
+  const appliedEntry = useRef(0)
   const sizing = useWorksheetSizing(data.id)
 
   const allColumns = useMemo(() => sheetColumns(data.variables), [data.variables])
@@ -156,15 +165,30 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
   useEffect(() => { setPage(0) }, [searchKey])
 
   useEffect(() => {
-    if (!pendingLocate || !rowIndices.has(pendingLocate.row)) return
+    if (!pendingLocate || !rowIndices.has(pendingLocate.row) || !columnIndices.has(pendingLocate.column)) return
     goTo(pendingLocate)
     setPendingLocate(undefined)
-  }, [pendingLocate, rowIndices])
+  }, [pendingLocate, rowIndices, columnIndices])
+
+  // Clear redo before a new entry becomes visible. Navigation must run after
+  // the view's initial search reset, or a source link beyond page one is lost.
+  useLayoutEffect(() => {
+    if (!command?.change || command.change.id !== data.id || appliedEntry.current === command.serial) return
+    appliedEntry.current = command.serial
+    remember({ change: command.change, label: command.change.kind === 'rows' ? '追加记录' : '添加变量' })
+  }, [command, data.id])
 
   useEffect(() => {
     if (!command || command.serial === appliedCommand.current) return
     appliedCommand.current = command.serial
-    commands[command.action]?.()
+    if (command.action === 'locate' && command.row !== undefined && columns.length) {
+      const row = command.row
+      if (!data.records.some(item => item.row === row)) setError('找不到这条来源记录。')
+      else {
+        goTo({ row, column: command.column ?? columns[0].variable.id }, true)
+        if (command.notice) setMessage(command.notice)
+      }
+    } else commands[command.action]?.()
   }, [command])
 
   function saveLayout(next: Layout) {
@@ -181,6 +205,12 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
 
   function goTo(point: SheetPoint, reveal = false) {
     const index = rowIndices.get(point.row)
+    if (reveal && !columnIndices.has(point.column) && data.variables.some(v => v.id === point.column)) {
+      saveLayout({ ...layout, hidden: layout.hidden.filter(id => id !== point.column) })
+      if (index === undefined) { setFilters({}); resetSearch() }
+      setPendingLocate(point)
+      return
+    }
     if (!columnIndices.has(point.column)) {
       setError('此列已隐藏，可从「列显示设置」重新显示。')
       return
@@ -264,14 +294,18 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
     catch (problem) { setError(errorMessage(problem)) }
   }
 
+  function remember(entry: History) {
+    setUndo(all => [...all.slice(-29), entry])
+    setRedo([])
+  }
+
   function apply(changes: WorksheetEdit[], label: string, report = true) {
     clearFeedback()
     try {
       if (changes.length > batchCellLimit) throw new Error('选区大于 100,000 个单元格，请拆分处理。')
       const updated = edit(changes)
       if (updated.after.length) {
-        setUndo(all => [...all.slice(-29), { before: updated.before, after: updated.after, label }])
-        setRedo([])
+        remember({ before: updated.before, after: updated.after, label })
         if (report) setMessage('已' + label + ' ' + numberText(updated.after.length) + ' 个单元格。')
       } else if (report) setMessage('单元格内容无需更新。')
       return ''
@@ -288,10 +322,23 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
     if (!entry) return
     clearFeedback()
     try {
-      edit(reverse ? entry.before : entry.after, true)
+      if ('change' in entry) {
+        const next = changeStructure(data, entry.change, reverse)
+        tools.restructure(next)
+        setSelection(undefined)
+        setPendingLocate(undefined)
+        if (reverse && entry.change.kind === 'field') {
+          const id = entry.change.field.id
+          if (filters[id]) filterColumn(id)
+          setSorts(all => all.filter(sort => sort.id !== id))
+          const remaining = hidden.filter(key => key !== id)
+          saveLayout({ ...layout, hidden: remaining.length < next.variables.length ? remaining : [] })
+        }
+        clipboardFocus.current?.focus({ preventScroll: true })
+      } else edit(reverse ? entry.before : entry.after, true)
       if (reverse) { setUndo(stack.slice(0, -1)); setRedo(all => [...all, entry]) }
       else { setRedo(stack.slice(0, -1)); setUndo(all => [...all, entry]) }
-      setMessage((reverse ? '已撤销' : '已重做') + entry.label + '。')
+      setMessage(t(reverse ? '已撤销{action}。' : '已重做{action}。', { action: t(entry.label) }))
     } catch (issue) { setError(errorMessage(issue)) }
   }
 
@@ -550,6 +597,7 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
   }
 
   const commands: Partial<Record<WorksheetAction, () => void>> = {
+    check: () => setChecking(true),
     undo: () => undo.length ? restore(true) : setMessage('当前没有可撤销的操作。'),
     redo: () => redo.length ? restore(false) : setMessage('当前没有可重做的操作。'),
     copy: () => void copy(),
@@ -627,8 +675,27 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
   }
 
   return <>
+    <div className="sheet-tools" role="group" aria-label={t('工作表工具')}>
+      <button type="button" title={t('变量视图')} onClick={tools.variables}><Columns3 size={16} />{t('变量')}</button>
+      <button type="button" onClick={tools.append}><Plus size={15} />{t('追加记录')}</button>
+      <span className="sheet-spacer" />
+      <button type="button" title={t('撤销') + ' ' + shortcutKey + 'Z'} aria-label={t('撤销')} disabled={!undo.length} onClick={commands.undo}>
+        <Undo2 size={16} /></button>
+      <button type="button" title={t('重做')} aria-label={t('重做')} disabled={!redo.length} onClick={commands.redo}><Redo2 size={16} /></button>
+      <span className="sheet-spacer" />
+      <button type="button" title={t('搜索表内数据')} aria-pressed={viewRestricted} onClick={search}><Search size={15} />{t('搜索')}</button>
+      <button type="button" title={t('列筛选')} aria-pressed={!!filterCount} onClick={commands.filter}><Filter size={15} />{t('列筛选')}</button>
+      {(!!filterCount || viewRestricted) && <button type="button" className="reset" onClick={resetFilters}><FilterX size={15} />{t('清除表格筛选')}</button>}
+      <button type="button" title={t('切换首列冻结')} aria-pressed={layout.frozen} onClick={commands.freeze}><PanelLeft size={15} />{t('冻结首列')}</button>
+      <span className="sheet-spacer" />
+      <button type="button" onClick={commands.check}><ListChecks size={16} />{t('检查数据')}</button>
+      <button type="button" onClick={tools.compute}><Sigma size={16} />{t('计算变量')}</button>
+      <button type="button" className="sheet-more" onClick={openImport}><FilePlus2 size={15} />{t('导入数据')}</button>
+      <button type="button" onClick={tools.download} disabled={!tools.download}><FileDown size={16} />{t('下载 Excel')}</button>
+    </div>
+    {checking && <CheckDialog data={data} close={() => setChecking(false)} jump={point => { setChecking(false); goTo(point, true) }} />}
     <div className="table-scroll worksheet-scroll resizable-worksheet worksheet-grid" ref={clipboardFocus}
-      tabIndex={0} role="region" aria-label="来源数据表" onKeyDown={keydown} onContextMenu={event => openContext(event)}
+      tabIndex={0} role="region" aria-label={t('来源数据表')} onKeyDown={keydown} onContextMenu={event => openContext(event)}
       onCopy={handleCopy} onPaste={event => {
         if (isTextEntry(event.target)) return
         event.preventDefault()
@@ -638,8 +705,8 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
       <table style={{ width: widths.reduce((sum, width) => sum + width, gutter) }}>
         <colgroup><col style={{ width: gutter }} />{columns.map(({ variable }, i) => <col key={variable.id} style={{ width: widths[i] }} />)}</colgroup>
         <thead><tr>
-          <th scope="col" data-sheet-kind="corner"><button type="button" data-sheet-control className="worksheet-corner" title="全选当前视图"
-            aria-label="全选工作表" aria-pressed={selection?.kind === 'all'} onClick={() => first && mark(first, 'all')} disabled={!first}>◢</button></th>
+          <th scope="col" data-sheet-kind="corner"><button type="button" data-sheet-control className="worksheet-corner" title={t('全选当前视图')}
+            aria-label={t('全选工作表')} aria-pressed={selection?.kind === 'all'} onClick={() => first && mark(first, 'all')} disabled={!first}>◢</button></th>
           {columns.map((column, i) => {
             const { variable, letter } = column
             const sort = sorts.findIndex(item => item.id === variable.id)
@@ -655,7 +722,7 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
                   <span className="column-letter" aria-hidden="true">{letter}</span><TechnicalText text={variable.name} passive />
                   {direction && <span title={'排序顺序 ' + (sort + 1)}>{direction === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />}</span>}
                 </button>
-                <button type="button" data-sheet-control className="worksheet-column-menu" title="排序、筛选及列操作"
+                <button type="button" data-sheet-control className="worksheet-column-menu" title={t('排序、筛选及列操作')}
                   aria-label={letter + ' 列操作 ' + variable.name} aria-haspopup="dialog" data-filtered={!!filters[variable.id]}
                   onClick={() => setColumnMenu(variable.id)}>
                   {filters[variable.id] ? <Filter size={15} /> : <ChevronDown size={15} />}
@@ -706,7 +773,7 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
                   }} /> :
                   <button type="button" className={'worksheet-cell' + (protectedValue ? ' formula-cell' : '')}
                     aria-label={address + ' ' + v.name + (display === '' ? ' 空单元格' : ' ' + display)}
-                    title={protectedValue ? 'Excel 公式结果' : display} tabIndex={end ? 0 : -1} data-cell={address}
+                    title={protectedValue ? t('Excel 公式结果') : display} tabIndex={end ? 0 : -1} data-cell={address}
                     onClick={event => mark(point, 'cells', event.shiftKey)}
                     onDoubleClick={() => startEditor(point)}
                     onPointerDown={event => {
@@ -724,27 +791,27 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
           </tr>
         })}</tbody>
       </table>
-      {!rows.length && <p className="table-empty">没有符合条件的记录。</p>}
+      {!rows.length && <p className="table-empty">{t('没有符合条件的记录。')}</p>}
     </div>
-    <div className="worksheet-footer" aria-label="工作表状态">
+    <div className="worksheet-footer" aria-label={t('工作表状态')}>
       <span className="worksheet-page-range" title={`显示第 ${start + 1} 至 ${end} 行，当前视图共 ${rows.length} 行`}>
         {numberText(rows.length ? start + 1 : 0)}–{numberText(end)} / {numberText(rows.length)}
       </span>
-      {selection && bounds && <span className="worksheet-selection-status" aria-label="选区状态"
+      {selection && bounds && <span className="worksheet-selection-status" aria-label={t('选区状态')}
         title={stats ? [`非空 ${numberText(stats.nonempty)}`, ...(stats.numeric ?
           [`合计 ${numberText(stats.sum)}`, `平均 ${numberText(stats.sum / stats.numeric)}`] : [])].join(' · ') : undefined}>
         <strong>{coordinate}</strong><span>{numberText(marked)} 格</span>
       </span>}
       {(!!filterCount || viewRestricted || !!sorts.length) && <span className="worksheet-filter-status"
         title={[`列筛选 ${filterCount} 项`, viewRestricted ? '搜索筛选已应用' : '', `${sorts.length} 级排序`].filter(Boolean).join(' · ')}>
-        {filterCount || viewRestricted ? '已筛选' : '已排序'}
+        {filterCount || viewRestricted ? t('已筛选') : t('已排序')}
       </span>}
       {(message || workbookStatus) && <span className="worksheet-footer-message" role="status" title={message || workbookStatus}>{message || workbookStatus}</span>}
       <div className="worksheet-footer-controls">
-        <button type="button" className="icon-button" title="工作表信息" aria-label="工作表信息" onClick={showInfo}><Info size={14} /></button>
+        <button type="button" className="icon-button" title={t('工作表信息')} aria-label={t('工作表信息')} onClick={showInfo}><Info size={14} /></button>
         {lastPage > 0 && <>
-          <button type="button" className="icon-button" onClick={() => setPage(visiblePage - 1)} disabled={visiblePage === 0} aria-label="上一页"><ChevronLeft size={15} /></button>
-          <button type="button" className="icon-button" onClick={() => setPage(visiblePage + 1)} disabled={visiblePage >= lastPage} aria-label="下一页"><ChevronRight size={15} /></button>
+          <button type="button" className="icon-button" onClick={() => setPage(visiblePage - 1)} disabled={visiblePage === 0} aria-label={t('上一页')}><ChevronLeft size={15} /></button>
+          <button type="button" className="icon-button" onClick={() => setPage(visiblePage + 1)} disabled={visiblePage >= lastPage} aria-label={t('下一页')}><ChevronRight size={15} /></button>
         </>}
       </div>
     </div>
@@ -765,8 +832,8 @@ export function WorksheetGrid({ data, sourceRows, labels, edit, command, resetSe
     {dialog === 'paste' && <WorksheetPasteDialog close={() => setDialog(undefined)} apply={paste} error={error} />}
     {dialog === 'locate' && <WorksheetAddressDialog initial={coordinate.includes('整张') ? '' : coordinate}
       close={() => setDialog(undefined)} locate={enterAddress} />}
-    {context && <WorksheetContext x={context.x} y={context.y} label={context.kind === 'row' ? '行操作' :
-      context.kind === 'column' ? '列操作' : context.kind === 'corner' ? '工作表操作' : '选区操作'}
+    {context && <WorksheetContext x={context.x} y={context.y} label={context.kind === 'row' ? t('行操作') :
+      context.kind === 'column' ? t('列操作') : context.kind === 'corner' ? t('工作表操作') : t('选区操作')}
       items={contextItems(context)} close={closeContext} />}
     {sizeAxis && <WorksheetSizeDialog axis={sizeAxis} count={sizeAxis === 'column' ? sizeColumns.length : sizeRows.length}
       initial={sizeAxis === 'column' ? widths[columnIndices.get(sizeColumns[0]?.variable.id) ?? 0] ?? 112 :

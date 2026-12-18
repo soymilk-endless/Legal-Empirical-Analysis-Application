@@ -1,3 +1,4 @@
+// PII match rules adapted from 无罪哨兵-agent/m0_1_material_intake_redaction.py.
 // Aliases are sequential within a single document, with no persisted identity map.
 const surnames = new Set('赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜' +
   '戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐' +

@@ -1,4 +1,4 @@
-import Papa from 'papaparse'
+export { parseClipboard } from './text-table'
 import { displayValue, isMissing } from './research'
 import type { Cell, RecordRow, Variable } from './research'
 import { excelColumn } from './xlsx-workbook'
@@ -103,15 +103,6 @@ export function selectionBounds(selection: Selection | undefined, rowIndices: Re
 
 export function serializeClipboard(rows: string[][]) {
   return rows.map(row => row.map(value => /[\r\n\t"]/u.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value).join('\t')).join('\r\n')
-}
-
-export function parseClipboard(text: string) {
-  if (text.length > 12_000_000) throw new Error('剪贴板内容过大，请拆分后粘贴。')
-  if (!text.includes('\t') && !text.includes('\n') && !text.includes('\r') && !text.startsWith('"')) return [[text]]
-  const { data, errors } = Papa.parse<string[]>(text, { delimiter: '\t', skipEmptyLines: false })
-  if (errors.some(error => error.code === 'MissingQuotes' || error.code === 'InvalidQuotes')) throw new Error('剪贴板中的表格引号不完整。')
-  if (/[\r\n]$/u.test(text) && data.at(-1)?.length === 1 && data.at(-1)?.[0] === '') data.pop()
-  return data.length ? data : [['']]
 }
 
 export function searchText(value: string, query: string, exact: boolean, caseSensitive: boolean) {

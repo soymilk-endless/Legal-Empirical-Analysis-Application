@@ -1,0 +1,26 @@
+.workbook-export .result-options { max-height: min(44dvh, 430px); }
+.export-sheet + .export-sheet { border-top: 1px solid var(--line); }
+.export-sheet-head { display: flex; align-items: center; min-width: 0; }
+.export-sheet-head:has(:checked), .result-options .export-sheet-head:has(:checked) label { background: var(--soft-gold); }
+.export-sheet-head .checkbox { flex: 1; min-width: 0; }
+.export-sheet-head .pill {
+  display: inline-block; margin-inline-start: 8px; padding: 2px 6px; border: 1px solid #c1d7ce;
+  font-size: .72rem; color: var(--accent); background: var(--paper); border-radius: 5px;
+}
+.export-sheet-head button { display: inline-flex; gap: 3px; align-items: center; padding: 8px 10px; font-size: .84rem; }
+.export-sheet-head button[aria-expanded=true] svg { transform: rotate(180deg); }
+.export-columns { border-top: 1px solid var(--line); padding: 10px 12px; }
+.export-columns .actions { gap: 10px; padding-bottom: 8px; }
+.export-columns .search { flex: 1 1 145px; min-width: 0; }
+.export-columns .search input[type=search] { width: 100%; max-width: none; min-width: 0; }
+.export-columns .text-button { font-size: .82rem; }
+.export-field-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.export-columns .export-field-list .checkbox { border: 0; border-radius: 6px; padding: 8px; align-items: center; min-width: 0; }
+.export-field-list .checkbox span { color: var(--ink); font-size: .84rem; }
+.export-field-list .checkbox small { flex: none; margin: 0 0 0 auto; font-size: .74rem; }
+@media (max-width: 540px) {
+  .export-field-list { grid-template-columns: minmax(0, 1fr); }
+  .export-sheet-head { align-items: stretch; flex-direction: column; }
+  .export-sheet-head button { width: 100%; justify-content: end; padding: 6px 12px 10px; }
+  .export-columns .search { flex-basis: 100%; }
+}

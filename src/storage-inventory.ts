@@ -1,3 +1,4 @@
+import { listStudies } from './lab/notebook'
 import { listBatches } from './document-batch-store'
 import { listLocalGraphics } from './local-graphics'
 import type { LocalGraphic } from './local-graphics'
@@ -50,17 +51,19 @@ async function readProjectInventory() {
 }
 
 export async function readLocalInventory() {
-  const [projects, graphics, batches, estimate] = await Promise.allSettled([
-    readProjectInventory(), listLocalGraphics(), listBatches(), navigator.storage?.estimate?.(),
+  const [projects, graphics, batches, studies, estimate] = await Promise.allSettled([
+    readProjectInventory(), listLocalGraphics(), listBatches(), listStudies(), navigator.storage?.estimate?.(),
   ])
   return {
     projects: projects.status === 'fulfilled' ? projects.value.rows : [],
     graphics: graphics.status === 'fulfilled' ? graphics.value : [] as LocalGraphic[],
+    studies: studies.status === 'fulfilled' ? studies.value : [],
     batches: batches.status === 'fulfilled' ? batches.value : [],
     estimate: estimate.status === 'fulfilled' ? estimate.value : undefined,
     errors: [
       ...(projects.status === 'rejected' ? ['本机项目读取失败。'] : projects.value.errors),
       ...(graphics.status === 'rejected' ? ['本地图表读取失败。'] : []),
+      ...(studies.status === 'rejected' ? ['研究记录读取失败。'] : []),
       ...(batches.status === 'rejected' ? ['文书批次读取失败。'] : []),
     ],
   }

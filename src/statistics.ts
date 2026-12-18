@@ -228,5 +228,5 @@ export function leastSquares(columns: number[][], y: number[], weights?: number[
   }
   const beta = solve(q.map(column => sum(column.map((value, i) => value * weightedY[i]))))
   const covarianceFactor = Array.from({ length: p }, (_, j) => solve(Array.from({ length: p }, (_, i) => Number(i === j))))
-  return { beta, covarianceFactor }
+  return { beta, covarianceFactor, orthonormal: q }
 }

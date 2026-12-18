@@ -1,3 +1,4 @@
+import { useTranslation } from './interface-language'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Search, SlidersHorizontal } from 'lucide-react'
@@ -34,6 +35,7 @@ export function KnowledgeSearch({ query, change, matches, choose, preferences, c
   query: string; change: (query: string) => void; matches: KnowledgeCard[]; choose: (card: KnowledgeCard) => void
   preferences: SearchPreferences; configure: (preferences: SearchPreferences) => void
 }) {
+  const t = useTranslation()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [highlight, setHighlight] = useState(-1)
@@ -93,27 +95,27 @@ export function KnowledgeSearch({ query, change, matches, choose, preferences, c
   }}>
     <label className="search knowledge-search">
       <Search size={16} aria-hidden="true" />
-      <input type="search" role="combobox" aria-label="搜索知识卡片" placeholder="搜索术语、方法或公式" value={query}
+      <input type="search" role="combobox" aria-label={t('搜索知识卡片')} placeholder={t('搜索知识卡片')} value={query}
         autoComplete="off" aria-autocomplete={preferences.suggestions ? 'list' : 'none'} aria-expanded={showMatches}
         aria-controls={showMatches ? `${id}-matches` : undefined} aria-activedescendant={active ? optionId(highlight) : undefined}
         onFocus={() => { setSuggesting(true); setSettingsOpen(false) }} onKeyDown={keys}
         onChange={event => { change(event.target.value); setSuggesting(true); setHighlight(-1) }} />
     </label>
-    <button type="button" ref={settingsButton} className="icon-button knowledge-search-settings" aria-label="检索设置" title="检索设置"
+    <button type="button" ref={settingsButton} className="icon-button knowledge-search-settings" aria-label={t('检索设置')} title={t('检索设置')}
       aria-expanded={settingsOpen} aria-controls={settingsOpen ? `${id}-settings` : undefined}
       onClick={() => { setSettingsOpen(!settingsOpen); setSuggesting(false); setHighlight(-1) }}><SlidersHorizontal size={16} aria-hidden="true" /></button>
-    {showMatches && <ul ref={options} id={`${id}-matches`} className="knowledge-search-popup knowledge-suggestions" role="listbox" aria-label="检索联想">
+    {showMatches && <ul ref={options} id={`${id}-matches`} className="knowledge-search-popup knowledge-suggestions" role="listbox" aria-label={t('检索联想')}>
       {matches.map((item, index) => <li key={item.key} role="option" id={optionId(index)} aria-selected={index === highlight}
         onMouseDown={event => event.preventDefault()} onClick={() => select(item)}>
-        <span>{item.label}</span><small>{cardKinds[item.kind]}</small>
+        <span>{item.label}</span><small>{t(cardKinds[item.kind])}</small>
       </li>)}
     </ul>}
-    {settingsOpen && <div id={`${id}-settings`} className="knowledge-search-popup knowledge-search-options" role="group" aria-label="检索设置">
-      <label>检索范围<select value={preferences.scope} onChange={event => configure({ ...preferences, scope: event.target.value as SearchScope })}>
-        <option value="content">标题、关键词和正文</option><option value="keywords">仅标题与关键词</option>
+    {settingsOpen && <div id={`${id}-settings`} className="knowledge-search-popup knowledge-search-options" role="group" aria-label={t('检索设置')}>
+      <label>{t('检索范围')}<select value={preferences.scope} onChange={event => configure({ ...preferences, scope: event.target.value as SearchScope })}>
+        <option value="content">{t('标题、关键词和正文')}</option><option value="keywords">{t('仅标题与关键词')}</option>
       </select></label>
       <label className="checkbox"><input type="checkbox" checked={preferences.suggestions}
-        onChange={event => configure({ ...preferences, suggestions: event.target.checked })} />显示联想词</label>
+        onChange={event => configure({ ...preferences, suggestions: event.target.checked })} />{t('显示联想词')}</label>
     </div>}
   </div>
 }

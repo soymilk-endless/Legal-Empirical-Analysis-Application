@@ -1,6 +1,11 @@
+import { workerTask } from './worker-task'
+import { templateFiles as embeddedFiles } from './offline-assets'
 import Papa from 'papaparse'
+import { likelyNumber } from './cell-number'
 import { inspectWorkbook } from './xlsx-workbook'
-import { checkTableDimensions, jsonTable } from './json-table'
+import { checkTableDimensions } from './json-table'
+import { cleanCell, textTable, type TextTable } from './text-table'
+export { decodeText } from './text-table'
 import { makeId, resultRows } from './research'
 import type { Cell, Dataset, Result, Variable } from './research'
 
@@ -11,13 +16,14 @@ export type FilePreview = DataFile & {
   sheet: string
   rows: Cell[][]
   sourceRows?: number[]
+  rowNumbers?: number[]
+  separator?: string
   workbook?: ReturnType<typeof inspectWorkbook>
 }
 
 const templateName = '裁判文书导入模板.xlsx'
 const maxFileBytes = 15 * 1024 * 1024
 const fileReadTimeout = 12_000
-const embeddedFiles = (globalThis as typeof globalThis & { workbenchFiles?: Record<string, string> }).workbenchFiles
 export const caseTemplateUrl = embeddedFiles?.['templates/' + templateName] ?? `${import.meta.env.BASE_URL}templates/${encodeURIComponent(templateName)}`
 export const dataFormats = {
   xlsx: { label: 'Excel', extension: '.xlsx' },
@@ -27,9 +33,9 @@ export const dataFormats = {
 } as const
 export type DataFormat = keyof typeof dataFormats
 export type TextDataFormat = Exclude<DataFormat, 'xlsx'>
-export const dataFileAccept = Object.values(dataFormats).map(format => format.extension).join(',')
-export const dataFileExtension = /\.(xlsx|csv|json|jsonl)$/iu
-export const dataFileFormats = 'Excel、CSV、JSON 或 JSONL'
+export const dataFileAccept = [...Object.values(dataFormats).map(format => format.extension), '.tsv'].join(',')
+export const dataFileExtension = /\.(xlsx|csv|tsv|json|jsonl)$/iu
+export const dataFileFormats = 'Excel、CSV、TSV、JSON 或 JSONL'
 
 export async function readCaseTemplate(): Promise<FilePreview> {
   const response = await fetch(caseTemplateUrl, { signal: AbortSignal.timeout(fileReadTimeout) })
@@ -56,29 +62,32 @@ export async function readFile(file: File, sheet = ''): Promise<FilePreview> {
   return previewDataFile({ name: file.name, original }, sheet)
 }
 
-export async function previewDataFile(file: DataFile, sheet = ''): Promise<FilePreview> {
+export async function previewDataFile(file: DataFile, sheet = '', separator?: string): Promise<FilePreview> {
   if (file.original.byteLength > maxFileBytes) throw new Error('文件超过 15 MB。请先拆分为较小的数据表。')
-  if (/\.csv$/i.test(file.name)) {
-    const content = decodeText(file.original)
-    const parsed = Papa.parse<string[]>(content, { delimiter: ',' })
-    if (parsed.errors.length) throw new Error('CSV 格式有误。请检查引号和分隔符，或另存为 Excel。')
-    const rows = parsed.data.map(row => row.map(cleanCell))
-    return { ...file, sheetNames: [], sheet: '', rows }
-  }
-  if (/\.jsonl?$/iu.test(file.name)) {
-    const table = jsonTable(decodeText(file.original), /\.jsonl$/iu.test(file.name))
-    return { ...file, sheetNames: [], sheet: '', ...table }
+  if (/\.(csv|tsv|json|jsonl)$/iu.test(file.name)) {
+    const source = { name: file.name, original: file.original }
+    const table = source.original.byteLength >= 256 * 1024 && typeof Worker !== 'undefined'
+      ? await loadTextTable(source, separator) : textTable(source, separator)
+    return { ...source, sheetNames: [], sheet: '', ...table }
   }
   if (!/\.xlsx$/i.test(file.name)) throw new Error(`请选择 ${dataFileFormats} 文件。`)
   const { default: readXlsx, readSheetNames } = await loadExcelReader()
   const bytes = file.original
   const names = await readSheetNames(bytes)
-  const sheetNames = names.length > 1 && names.some(name => /^变量字典(?: \d+)?$/u.test(name)) ?
-    names.filter(name => name !== inspectWorkbook(bytes, names[0]).dictionarySheet) : names
+  const firstInspection = names.length > 1 && names.some(name => /^变量字典(?: \d+)?$/u.test(name))
+    ? inspectWorkbook(bytes, names[0]) : undefined
+  const sheetNames = firstInspection?.dictionarySheet ? names.filter(name => name !== firstInspection.dictionarySheet) : names
   const selection = sheet || sheetNames[0]
   if (!selection) throw new Error('Excel 文件里没有工作表。')
   const rows = (await readXlsx(bytes, { sheet: selection, trim: true })).map(row => row.map(cleanCell))
-  return { ...file, sheetNames, sheet: selection, rows, workbook: inspectWorkbook(bytes, selection) }
+  return { ...file, sheetNames, sheet: selection, rows, workbook: selection === names[0] && firstInspection || inspectWorkbook(bytes, selection) }
+}
+
+// Keep the original ArrayBuffer on the main thread for the byte-for-byte import backup.
+// Only text parsing goes to a worker. Native Excel parsing needs the DOM.
+async function loadTextTable(file: DataFile, separator?: string): Promise<TextTable> {
+  return workerTask(() => new Worker(new URL('./text-table.worker.ts', import.meta.url), { type: 'module' }),
+    () => ({ file, separator }), () => textTable(file, separator))
 }
 
 async function loadExcelReader() {
@@ -92,22 +101,8 @@ async function loadExcelReader() {
   }
 }
 
-export function decodeText(buffer: ArrayBuffer | Uint8Array) {
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch {
-    return new TextDecoder('gb18030').decode(bytes)
-  }
-}
-
-function cleanCell(value: unknown): Cell {
-  if (value === null || value === undefined) return null
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  return String(value).trim() || null
+export function inferColumnType(name: string, numeric: boolean): Variable['type'] {
+  return /^(案号|案件编号|文书编号|编号|id)$/i.test(name) ? 'identifier' : numeric ? 'number' : 'category'
 }
 
 export function importDataset(file: FilePreview, headerRow: number, unit: string): Dataset {
@@ -118,30 +113,45 @@ export function importDataset(file: FilePreview, headerRow: number, unit: string
   if (rows.some(row => row.slice(headings.length).some(value => value !== null))) {
     throw new Error('有数据位于标题范围外。请为每列补上标题后重新导入。')
   }
+  const count = file.sourceRows ? rows.length : rows.reduce((n, row) => n + Number(row.some(v => v !== null)), 0)
+  checkTableDimensions(count, headings.length)
+  const keys = headings.map((_, col) => 'column-' + col)
   const records = rows.flatMap((row, index) =>
-    file.sourceRows || row.some(value => value !== null) ? [{ row: file.sourceRows?.[index] ?? index + headerRow + 2, values: Object.fromEntries(
-      headings.map((_, column) => [`column-${column}`, row[column] ?? null]),
-    ) }] : [],
+    file.sourceRows || row.some(value => value !== null) ? [{
+      row: file.sourceRows?.[index] ?? file.rowNumbers?.[index + headerRow + 1] ?? index + headerRow + 2,
+      values: Object.fromEntries(keys.map((id, column) => [id, row[column] ?? null])),
+    }] : [],
   )
   if (!records.length) throw new Error('标题之后没有可导入的数据。')
-  checkTableDimensions(records.length, headings.length)
+  const labels = headings.map((value, index) => String(value ?? '').trim() || '列 ' + (index + 1))
+  const reserved = new Set(labels.map(name => name.toLowerCase()))
+  const assigned = new Set<string>()
   const variables: Variable[] = headings.map((value, column) => {
-    const id = `column-${column}`
-    const sourceName = String(value ?? `列 ${column + 1}`)
-    const present = records.map(row => row.values[id]).filter(value => value !== null)
-    const numeric = present.length > 0 && present.every(value =>
-      Number.isFinite(Number(value)) && !/^0\d/.test(String(value)) &&
-      (!file.sourceRows || (String(value).trim() !== '' && (!Number.isInteger(Number(value)) || Number.isSafeInteger(Number(value))))),
-    )
+    const id = keys[column]
+    const sourceName = labels[column]
+    let name = sourceName, suffix = 2
+    if (assigned.has(name.toLowerCase())) {
+      do { name = sourceName + '（' + suffix++ + '）' } while (assigned.has(name.toLowerCase()) || reserved.has(name.toLowerCase()))
+    }
+    assigned.add(name.toLowerCase())
     const saved = file.workbook?.variables.find(variable => variable.id === id && variable.name === sourceName)
-    return saved ?? {
-      id, sourceName, name: sourceName, codes: [], missing: [],
-      type: /^(案号|案件编号|文书编号|编号|id)$/i.test(sourceName) ? 'identifier' : numeric ? 'number' : 'category',
+    if (saved) return { ...saved, name }
+    let numeric = false
+    for (const row of records) {
+      const observed = row.values[id]
+      if (observed === null || !String(observed).trim()) continue
+      numeric = likelyNumber(observed)
+      if (!numeric) break
+    }
+    return {
+      id, sourceName, name, codes: [], missing: [],
+      type: inferColumnType(sourceName, numeric),
     }
   })
   const id = makeId()
   return {
     id, source: file.sheet ? file.name + ' · ' + file.sheet : file.name, unit, variables, records, sourceFileName: file.name,
+    synthetic: file.workbook?.synthetic || undefined,
     workbook: file.workbook ? {
       id, name: file.name, sheet: file.sheet, headerRow: headerRow + 1,
       protectedCells: file.workbook.protectedCells, edits: {}, dictionaryChanged: false,
@@ -149,17 +159,26 @@ export function importDataset(file: FilePreview, headerRow: number, unit: string
   }
 }
 
+export type ImportTypes = Record<string, Variable['type']>
+export function importWithTypes(data: Dataset, unit: string, overrides: ImportTypes): Dataset {
+  const variables = data.variables.map(v => overrides[v.id] && overrides[v.id] !== v.type ? { ...v, type: overrides[v.id] } : v)
+  const changed = variables.some((v, i) => v !== data.variables[i])
+  return { ...data, unit, variables, workbook: changed && data.workbook ? { ...data.workbook, dictionaryChanged: true } : data.workbook }
+}
+
 export function downloadResult(result: Result) {
   const table = [
+    ...(result.synthetic ? [['数据性质', '模拟数据，仅用于演示']] : []),
     ['分析变量', ...result.variableNames], ['数据来源', result.source], ['数据单位', result.unit],
     ['原始数据量', result.population], ['筛选后样本', result.eligible],
     ['参与分析', result.included.length], ['因取值缺失或无效排除', result.missing],
     ['筛选规则', ...(result.rules.length ? result.rules : ['全部记录'])],
+    ...(result.preparation?.map(note => ['任务缺失处理', note]) ?? []),
     ['运行时间（UTC）', result.createdAt], [],
     ...resultRows(result), [], ['参与分析记录的来源行号', '编号'],
     ...result.included.map(row => [row.sourceRow, row.identifier]),
   ]
-  downloadCsv(`分析结果-${result.createdAt.slice(0, 10)}.csv`, table)
+  downloadCsv(`${result.synthetic ? '模拟数据-' : ''}分析结果-${result.createdAt.slice(0, 10)}.csv`, table)
 }
 
 export function downloadWorksheetData(data: Dataset, format: TextDataFormat, sheetName: string) {
@@ -174,7 +193,7 @@ export function downloadWorksheetData(data: Dataset, format: TextDataFormat, she
     assigned.add(name)
     return name
   })
-  const base = [...sheetName.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').trim()].slice(0, 70).join('') || '工作表'
+  const base = (data.synthetic && !sheetName.includes('模拟数据') ? '模拟数据-' : '') + ([...sheetName.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').trim()].slice(0, 70).join('') || '工作表')
   const rows = data.records.map(row => data.variables.map(variable => row.values[variable.id] ?? null))
   if (format === 'csv') {
     downloadCsv(base + '.csv', [headings, ...rows])
@@ -196,6 +215,9 @@ export function downloadFile(filename: string, contents: BlobPart[], type: strin
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = filename
+  anchor.hidden = true
+  document.body.append(anchor)
   anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

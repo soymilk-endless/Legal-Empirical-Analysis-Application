@@ -1,5 +1,5 @@
 import type { AiProfile } from './ai-models'
-import { redactAiSecret, requestAiPayload } from './ai-service'
+import { AiHttpError, redactAiSecret, requestAi, requestAiPayload } from './ai-service'
 
 type JsonFields = Record<string, unknown>
 export type AiTool = { name: string; description: string; input: JsonFields }
@@ -65,13 +65,39 @@ export function toolConversation(profile: AiProfile, secret: string, instruction
     }
   }
 
-  return { next, reply }
+  function feedback(answer: string, correction: string) {
+    messages.push({ role: 'assistant', content: answer.slice(0, 2200) }, { role: 'user', content: correction })
+  }
+
+  return { next, reply, feedback }
 }
 
 export async function testAiTools(profile: AiProfile, secret: string, signal: AbortSignal) {
   const tools = [{ name: 'check_tools', description: '验证模型能调用应用提供的函数。', input: toolInput({ code: { type: 'string', enum: ['ready'] } }, ['code']) }]
-  const conversation = toolConversation(profile, secret, '这是一次工具调用能力测试。请实际调用提供的工具。',
-    '调用 check_tools，参数 code 填 ready。', tools)
+  const conversation = toolConversation(profile, secret, '这是一次工具调用测试。仅调用一次工具，收到结果后只回复 receipt 的值。',
+    '调用 check_tools，参数 code 填 ready。然后读回工具返回的 receipt。', tools)
   const { calls } = await conversation.next(signal)
-  return calls.length === 1 && !!calls[0].id && calls[0].name === 'check_tools' && fields(calls[0].input).code === 'ready'
+  const call = calls[0]
+  if (calls.length !== 1 || !call.id.trim() || call.id.length > 200 ||
+    call.name !== 'check_tools' || fields(call.input).code !== 'ready') return false
+  // Some gateways forward an initial function call but drop the tool result
+  // on the very next request. Exercise the same exchange as a real Agent task.
+  const receipt = 'OK-' + crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')
+  conversation.reply([{ id: call.id, output: { receipt } }])
+  const answer = await conversation.next(signal)
+  return !answer.calls.length && answer.text.includes(receipt)
+}
+
+export async function verifyAiConnection(profile: AiProfile, secret: string, signal: AbortSignal) {
+  try {
+    if (await testAiTools(profile, secret, signal)) return true
+  } catch (error) {
+    signal.throwIfAborted()
+    // Only retry without tools for an unsupported request format. A rejected
+    // key, exhausted quota, timeout or service outage needs no second request.
+    if (!(error instanceof AiHttpError) || ![400, 422, 501].includes(error.status)) throw error
+  }
+  await requestAi(profile, secret, '仅用于测试对话接口，请简短回复。',
+    [{ role: 'user', content: '请回复 OK。' }], signal, true)
+  return false
 }

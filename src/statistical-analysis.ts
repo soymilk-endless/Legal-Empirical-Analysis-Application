@@ -1,7 +1,7 @@
 import { methods, variableFits, type MethodSpec, type VariableKind } from './analysis-methods'
 import { linearModel, logisticModel, numericCell as cell } from './analysis-models'
-import { analyze, completeCases, displayValue, isMissing, makeId, ruleName, sampleRecords, validValue, variableById } from './research'
-import type { AnalysisChart, AnalysisTable, Cell, Dataset, RecordRow, Result, Rule, Settings, Variable } from './research'
+import { analyze, compareLevels as compare, completeCases, displayValue, isMissing, makeId, ruleName, sampleRecords, validValue, variableById, worksheetSource } from './research'
+import type { AnalysisChart, AnalysisTable, Cell, Dataset, GroupBasis, RecordRow, Result, Rule, Settings, Variable } from './research'
 import { chiSquareTail, correlationP, fTail, fisherExact, kendall, leastSquares, logGamma, mean, normalTwoTail,
   pearson, ranks, studentTwoTail, sum, summary, tCritical } from './statistics'
 
@@ -11,7 +11,6 @@ const labels = (value: string, variable: Variable) => {
   return text === value ? text : text + '（' + value + '）'
 }
 const valuesOf = (rows: RecordRow[], variable: Variable) => rows.map(row => Number(row.values[variable.id]))
-const compare = (a: string, b: string) => a.localeCompare(b, 'zh-CN', { numeric: true })
 const levelValues = (rows: RecordRow[], variable: Variable) => [...new Set(rows.map(row => String(row.values[variable.id])))].sort(compare)
 
 function selectedVariables(data: Dataset, settings: Settings, spec: MethodSpec) {
@@ -52,13 +51,31 @@ function groupRows(rows: RecordRow[], outcome: Variable, group: Variable) {
   return [...groups].sort(([a], [b]) => compare(a, b))
 }
 
-function groupedDescription(groups: [string, number[]][], group: Variable) {
-  return table('分组描述', [group.name, 'N', '均值', '标准差', '中位数', '最小值', '最大值', '均值 95% CI 下限', '均值 95% CI 上限'], groups.map(([key, values]) => {
+function groupedDescription(groups: [string, number[]][], group: Variable, eligible: RecordRow[]) {
+  const bases = new Map<string,GroupBasis>()
+  for (const row of eligible) {
+    const raw = row.values[group.id] ?? null
+    if (!validValue(raw,group)) continue
+    const key = String(raw)
+    const basis = bases.get(key)
+    if (basis) basis.total++
+    else if (bases.size < 200) bases.set(key,{ name:labels(key,group), total:1, row:null })
+    else {
+      // Keep the legacy numeric result available even if there are too
+      // many empty groups to represent the complete set of denominators.
+      bases.clear()
+      break
+    }
+  }
+  const data = table('分组描述', [group.name, 'N', '均值', '标准差', '中位数', '最小值', '最大值', '均值 95% CI 下限', '均值 95% CI 上限'], groups.map(([key, values], row) => {
     const item = summary(values)
+    const basis = bases.get(key)
+    if (basis) Object.assign(basis,{row,q1:item.q1,q3:item.q3})
     const offset = tCritical(item.n - 1) * item.sd / Math.sqrt(item.n)
     return [labels(key, group), item.n, item.average, cell(item.sd), item.median, item.min, item.max,
       cell(item.average - offset), cell(item.average + offset)]
   }))
+  return { data, groupBasis: bases.size ? [...bases].sort(([a],[b]) => compare(a,b)).map(([,value]) => value) : undefined }
 }
 
 function tResult(label: string, difference: number, standard: number, df: number) {
@@ -104,6 +121,7 @@ export function runAnalysis(data: Dataset, rules: Rule[], settings: Settings, no
   const tables: AnalysisTable[] = []
   const notes: string[] = []
   let chart: AnalysisChart | undefined
+  let groupBasis: GroupBasis[] | undefined
   const method = settings.method
   const numeric = outcome.type === 'number' && method !== 'missing' ? valuesOf(rows, outcome) : []
   const identifier = data.variables.find(variable => variable.type === 'identifier')
@@ -186,7 +204,9 @@ export function runAnalysis(data: Dataset, rules: Rule[], settings: Settings, no
       const grouped = groupRows(rows, outcome, second!)
       if (!grouped.length || (method !== 'grouped' && grouped.length < 2)) throw new Error('该方法需要至少两个有有效数值的分组。')
       if (grouped.length > 200) throw new Error('分组超过 200 类，请筛选样本或合并类别。')
-      tables.push(groupedDescription(grouped, second!))
+      const description = groupedDescription(grouped,second!,eligible)
+      tables.push(description.data)
+      groupBasis = description.groupBasis
       if (method === 'grouped') break
       const lists = grouped.map(([, items]) => items)
       const n = numeric.length, k = grouped.length
@@ -370,8 +390,9 @@ export function runAnalysis(data: Dataset, rules: Rule[], settings: Settings, no
       const predictors = extra.map(variable => valuesOf(rows, variable))
       const names = extra.map(variable => variable.name)
       if (method === 'linear') {
-        tables.push(...linearModel(numeric, predictors, names))
-        notes.push('系数标准误和置信区间采用普通最小二乘估计，假定记录独立与同方差。')
+        const model = linearModel(numeric, predictors, names)
+        tables.push(...model.tables)
+        notes.push(...model.notes)
       } else {
         const levels = levelValues(rows, outcome)
         if (levels.length !== 2) throw new Error('Logistic 回归要求因变量恰有两个有效类别。')
@@ -384,10 +405,10 @@ export function runAnalysis(data: Dataset, rules: Rule[], settings: Settings, no
   }
 
   return {
-    id: makeId(), createdAt: now.toISOString(), settings: { ...settings }, dataId: data.id, dataRevision: data.revision,
-    source: data.source, unit: data.unit, population: data.records.length, eligible: eligible.length,
-    missing: eligible.length - rows.length, rules: rules.map(rule => ruleName(data, rule)),
+    id: makeId(), createdAt: now.toISOString(), settings: { ...settings }, dataId: data.id, synthetic: data.synthetic, dataRevision: data.revision,
+    source: worksheetSource(data), unit: data.unit, population: data.records.length, eligible: eligible.length,
+    missing: eligible.length - rows.length, rules: rules.map(rule => ruleName(data, rule)), ruleSnapshot: rules.map(rule => ({ ...rule })),
     variableNames: variables.map(variable => variable.name), included: rows.map(row => ({ sourceRow: row.row, identifier: idFor(row) })),
-    detail: { kind: 'statistical', tables, notes, chart },
+    detail: { kind: 'statistical', tables, notes, chart, ...groupBasis && { groupBasis } },
   }
 }

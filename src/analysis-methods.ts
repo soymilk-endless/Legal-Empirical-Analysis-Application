@@ -44,7 +44,7 @@ export const methods = {
     multiple: {label:'其他变量', kind:'numeric', min:1, max:14} },
   partial: { label: '偏相关', group: '关联分析', purpose: '控制指定数值变量后，计算两个变量的残差相关。', outcome: numeric('变量 Y'), second: numeric('变量 X'),
     multiple: {label:'控制变量', kind:'numeric', min:1, max:12} },
-  linear: { label: '多元线性回归', group: '多变量模型', purpose: '拟合最小二乘模型，报告系数、区间、R² 和总体 F。', outcome: numeric('因变量'),
+  linear: { label: '多元线性回归', group: '多变量模型', purpose: '拟合最小二乘模型，报告系数、R²、总体 F、常规与 HC3 稳健推断、VIF 和杠杆值。', outcome: numeric('因变量'),
     multiple: {label:'解释变量', kind:'numeric', min:1, max:15} },
   logistic: { label: '二元 Logistic 回归', group: '多变量模型', purpose: '拟合二元结果并报告优势比、置信区间及似然比检验。', outcome: category('二分类因变量'),
     multiple: {label:'解释变量', kind:'numeric', min:1, max:15}, event: true },

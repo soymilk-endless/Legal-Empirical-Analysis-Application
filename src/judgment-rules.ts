@@ -1,3 +1,4 @@
+// Section and evidence boundaries draw on 无罪哨兵-agent/app/agent/judgment_extractor/extract_judgments.py.
 import { redactJudgment } from './judgment-redaction'
 import { cleanJudgmentExcerpt, normalizeJudgmentDate, signatureDate } from './judgment-extract'
 import type { JudgmentExtract } from './judgment-extract'

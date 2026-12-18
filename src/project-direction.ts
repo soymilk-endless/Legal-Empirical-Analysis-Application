@@ -1,0 +1,14 @@
+export const projectDirections = {
+  empirical: '实证分析',
+  economics: '法经济学',
+  ai: '人工智能',
+} as const
+export type ProjectDirection = keyof typeof projectDirections
+export function isDirection(value: unknown): value is ProjectDirection {
+  return typeof value === 'string' && Object.hasOwn(projectDirections, value)
+}
+
+// Previous projects remain readable without a migration or a write on open.
+export function directionName(direction?: ProjectDirection) {
+  return projectDirections[direction ?? 'empirical']
+}

@@ -1,9 +1,12 @@
+import { isDirection, type ProjectDirection } from './project-direction'
+import { checkedProject } from './project-check'
 import { LocalDatabaseUnavailable, localDatabase, localTransaction } from './local-database'
 import { fileProjectIds, fileProjectWrite, readFileProject, readFileSnapshot, removeFileProject, removeFileSnapshot,
-  writeFileProject, writeFileSnapshot } from './project-files'
+  savedFileHash, writeFileProject, writeFileSnapshot } from './project-files'
 import type { Dataset, Project, Result, Rule } from './research'
 import type { AgentRun } from './agent-types'
 import { projectWorksheets, removeProjectWorksheet } from './project-worksheets'
+import { checkVersion, stampProject, versionConflict } from './project-save'
 import { isTauri } from '@tauri-apps/api/core'
 
 // Opening at the existing version lets an older project window keep using the database.
@@ -29,14 +32,18 @@ async function snapshotDatabase() {
   return db.objectStoreNames.contains('workbooks') ? db : separateSnapshotDatabase()
 }
 
-export type SourceSnapshot = { id: string; original: ArrayBuffer; synced?: ArrayBuffer }
-export type ProjectSummary = { id: string; name: string; recordCount: number | null; resultCount: number }
+export type SourceSnapshot = { id: string; original: ArrayBuffer; digest?: string }
+export type ProjectSummary = {
+  direction?: ProjectDirection
+  id: string; name: string; recordCount: number | null; resultCount: number
+  saveVersion?: string; updatedAt?: string; worksheetCount?: number
+}
 const summaryPrefix = 'legal-empirical-project-summary:'
 
 export function projectSummary(project: Project): ProjectSummary {
   const sheets = projectWorksheets(project)
-  return { id: project.id, name: project.name, recordCount: sheets.length ? sheets.reduce((total, sheet) => total + sheet.dataset.records.length, 0) : null,
-    resultCount: project.results.length }
+  return { id: project.id, name: project.name, ...(project.direction && { direction: project.direction }), recordCount: sheets.length ? sheets.reduce((total, sheet) => total + sheet.dataset.records.length, 0) : null,
+    resultCount: project.results.length, worksheetCount: sheets.length, saveVersion: project.saveVersion, updatedAt: project.updatedAt }
 }
 
 function parseSummary(key: string, value: string | null): ProjectSummary | undefined {
@@ -44,8 +51,12 @@ function parseSummary(key: string, value: string | null): ProjectSummary | undef
     if (!value) return
     const summary = JSON.parse(value) as ProjectSummary | null
     if (typeof summary?.id === 'string' && key === summaryPrefix + summary.id && typeof summary.name === 'string' &&
+      (summary.direction === undefined || isDirection(summary.direction)) &&
       (summary.recordCount === null || Number.isSafeInteger(summary.recordCount) && summary.recordCount >= 0) &&
-      Number.isSafeInteger(summary.resultCount) && summary.resultCount >= 0) return summary
+      Number.isSafeInteger(summary.resultCount) && summary.resultCount >= 0 &&
+      (summary.worksheetCount === undefined || Number.isSafeInteger(summary.worksheetCount) && summary.worksheetCount >= 0) &&
+      (summary.saveVersion === undefined || typeof summary.saveVersion === 'string') &&
+      (summary.updatedAt === undefined || typeof summary.updatedAt === 'string' && Number.isFinite(Date.parse(summary.updatedAt)))) return summary
   } catch { /* A damaged summary can be rebuilt from its project. */ }
 }
 
@@ -94,19 +105,19 @@ export async function saveSourceSnapshot(snapshot: SourceSnapshot): Promise<void
   await localTransaction(await snapshotDatabase(), 'workbooks', 'readwrite', store => store.put(snapshot))
 }
 
-export async function saveSourceVersion(id: string, synced?: ArrayBuffer): Promise<boolean> {
+export async function saveSourceDigest(id: string, digest?: string): Promise<boolean> {
   const storedFile = await readFileSnapshot(id).catch(() => undefined)
   if (storedFile) return fileProjectWrite('snapshot:' + id, async () => {
     const current = await readFileSnapshot(id)
     if (!current) return false
-    await writeFileSnapshot({ ...current, synced })
+    await writeFileSnapshot({ ...current, digest })
     return true
   })
   async function update(db: IDBDatabase) {
     const previous = await localTransaction(db, 'workbooks', 'readwrite', store => {
       const entry: IDBRequest<SourceSnapshot | undefined> = store.get(id)
       entry.onsuccess = () => {
-        if (entry.result) store.put({ ...entry.result, synced })
+        if (entry.result) store.put({ ...entry.result, digest })
       }
       return entry
     })
@@ -124,21 +135,28 @@ export async function listProjectIds(): Promise<string[]> {
     projectDatabase().then(db => localTransaction(db, 'projects', 'readonly', store => store.getAllKeys())),
   ])
   if (primary.status === 'rejected' && fileIds.status === 'rejected') throw primary.reason
+  if (isTauri() && fileIds.status === 'rejected') throw fileIds.reason
   const keys = primary.status === 'fulfilled' ? primary.value.filter((key): key is string => typeof key === 'string') :
     cachedProjectSummaries().map(project => project.id)
   return [...new Set([...keys, ...(fileIds.status === 'fulfilled' ? fileIds.value : [])])]
 }
 
+const fileBacked = new Set<string>()
+
 export async function loadProject(id: string): Promise<Project | undefined> {
-  const project = await readFileProject(id).catch(() => undefined) ??
-    await localTransaction<Project | undefined>(await projectDatabase(), 'projects', 'readonly', store => store.get(id))
-  if (project) cacheProjectSummary(project)
+  let project = await readFileProject(id)
+  if (project) fileBacked.add(id)
+  else project = await localTransaction<Project | undefined>(await projectDatabase(), 'projects', 'readonly', store => store.get(id))
+  if (project) {
+    if (!fileBacked.has(id)) checkedProject(project, id)
+    cacheProjectSummary(project)
+  }
   return project
 }
 
-export async function saveProject(project: Project, sources?: SourceSnapshot | SourceSnapshot[], existingOnly = false): Promise<void> {
+export async function saveProject(project: Project, sources?: SourceSnapshot | SourceSnapshot[], existingOnly = false): Promise<Project> {
   const snapshots = Array.isArray(sources) ? sources : sources ? [sources] : []
-  if (isTauri() && !existingOnly || await readFileProject(project.id).catch(() => undefined)) {
+  if (fileBacked.has(project.id) || isTauri() && !existingOnly || await readFileProject(project.id)) {
     project = await persistFileProject(project, snapshots, existingOnly)
   } else {
     try { project = await persistProject(project, snapshots, existingOnly) }
@@ -151,22 +169,36 @@ export async function saveProject(project: Project, sources?: SourceSnapshot | S
     }
   }
   cacheProjectSummary(project)
+  return project
 }
 
 function persistFileProject(project: Project, snapshots: SourceSnapshot[], existingOnly: boolean) {
   return fileProjectWrite(project.id, async () => {
-    if (existingOnly) {
-      const current = await readFileProject(project.id)
-      if (!current) throw new Error('该项目已不存在，无法保存更改。')
-      project = preserveAgentWork(current, project)
+    // The native backend checks the acknowledged bytes while holding the file lock.
+    // No disk-to-JS transfer or second parse is needed on ordinary repeated edits.
+    const hash = existingOnly && !snapshots.length ? savedFileHash(project) : undefined
+    if (hash) {
+      try { return await writeFileProject(stampProject(project), project, hash) }
+      catch (error) {
+        if ((error instanceof Error ? error.message : String(error)) !== versionConflict) throw error
+      }
     }
+    const current = await readFileProject(project.id)
+    if (existingOnly) {
+      checkVersion(current, project)
+      // Agent-only changes retain the user's edit version and must be merged.
+      if (hash && !current?.agentRuns?.length) throw new Error(versionConflict)
+    } else if (current) throw new Error(versionConflict)
+    project = stampProject(current ? preserveAgentWork(current, project) : project)
     const saved: string[] = []
     try {
       for (const snapshot of snapshots) {
-        await writeFileSnapshot(snapshot)
+        if (!isTauri() && await readFileSnapshot(snapshot.id)) throw new Error('导入备份标识已占用，请重新导入。')
+        await writeFileSnapshot(snapshot, true)
         saved.push(snapshot.id)
       }
-      await writeFileProject(project)
+      project = await writeFileProject(project, current)
+      fileBacked.add(project.id)
       return project
     }
     catch (error) {
@@ -181,29 +213,30 @@ async function persistProject(project: Project, snapshots: SourceSnapshot[], exi
   const inline = snapshots.length > 0 && db.objectStoreNames.contains('workbooks')
   const backups = snapshots.length && !inline ? await separateSnapshotDatabase() : undefined
   // Older project databases keep source files in a separate database.
-  if (backups) await localTransaction(backups, 'workbooks', 'readwrite', store => snapshots.map(source => store.put(source)).at(-1)!)
+  if (backups) await localTransaction(backups, 'workbooks', 'readwrite', store => snapshots.map(source => store.add(source)).at(-1)!)
   const stores = inline ? ['workbooks'] : []
   function write(store: IDBObjectStore, transaction: IDBTransaction) {
-    if (inline) for (const source of snapshots) transaction.objectStore('workbooks').put(source)
-    return store.put(project)
+    if (inline) for (const source of snapshots) transaction.objectStore('workbooks').add(source)
+    return existingOnly ? store.put(project) : store.add(project)
   }
   try {
     if (!existingOnly) {
+      project = stampProject(project)
       await localTransaction(db, 'projects', 'readwrite', write, stores)
       return project
     }
-    let existed = false
+    let failure: unknown
     await localTransaction(db, 'projects', 'readwrite', (store, transaction) => {
       const current: IDBRequest<Project | undefined> = store.get(project.id)
       current.onsuccess = () => {
-        if (current.result === undefined) return
-        existed = true
-        project = preserveAgentWork(current.result, project)
-        write(store, transaction)
+        try {
+          checkVersion(current.result, project)
+          project = stampProject(preserveAgentWork(current.result!, project))
+          write(store, transaction)
+        } catch (error) { failure = error; transaction.abort() }
       }
       return current
-    }, stores)
-    if (!existed) throw new Error('该项目已不存在，无法保存更改。')
+    }, stores).catch(error => { throw failure ?? error })
     return project
   } catch (error) {
     if (backups) {
@@ -213,14 +246,36 @@ async function persistProject(project: Project, snapshots: SourceSnapshot[], exi
   }
 }
 
-function projectBackupIds(project?: Project) {
+export function projectBackupIds(project?: Project) {
   return project ? [...new Set(projectWorksheets(project).flatMap(({ dataset }) => {
     const id = dataset.workbook?.id ?? (dataset.sourceFileName ? dataset.id : undefined)
     return id ? [id] : []
   }))] : []
 }
 
-function preserveAgentWork(current: Project, incoming: Project): Project {
+// Called only after the replacement has committed. Preserve backups shared by other sheets.
+export async function cleanupReplacedBackups(previous: Project, saved: Project) {
+  const retained = new Set(projectBackupIds(saved))
+  const obsolete = projectBackupIds(previous).filter(id => !retained.has(id))
+  const cleanup = await Promise.allSettled(obsolete.map(async id => {
+    if (fileBacked.has(saved.id)) {
+      return fileProjectWrite('snapshot:' + id, () => removeFileSnapshot(id))
+    }
+    const db = await projectDatabase()
+    if (db.objectStoreNames.contains('workbooks')) {
+      const found = await localTransaction(db, 'workbooks', 'readwrite', store => {
+        const key = store.getKey(id)
+        key.onsuccess = () => { if (key.result !== undefined) store.delete(id) }
+        return key
+      })
+      if (found !== undefined) return
+    }
+    await localTransaction(await separateSnapshotDatabase(), 'workbooks', 'readwrite', store => store.delete(id))
+  }))
+  return cleanup.every(result => result.status === 'fulfilled')
+}
+
+export function preserveAgentWork(current: Project, incoming: Project): Project {
   if (!current.agentRuns && !incoming.agentRuns) return incoming
   const ids = new Set([...(current.agentRuns ?? []), ...(incoming.agentRuns ?? [])].flatMap(run => run.resultIds))
   const currentResults = new Map(current.results.filter(item => ids.has(item.id)).map(item => [item.id, item]))
@@ -237,13 +292,14 @@ async function mutateStoredProject(id: string, edit: (project: Project) => Proje
   let changed: Project | undefined
   function editExisting(project?: Project) {
     if (!project) throw new Error('此项目已不存在。')
-    return edit(project)
+    const updated = edit(project)
+    return updated === project ? project : stampProject(updated, !obsoleteBackup)
   }
-  if (await readFileProject(id).catch(() => undefined)) {
+  if (fileBacked.has(id) || await readFileProject(id)) {
     changed = await fileProjectWrite(id, async () => {
-      const updated = editExisting(await readFileProject(id))
-      await writeFileProject(updated)
-      return updated
+      const previous = await readFileProject(id)
+      const updated = editExisting(previous)
+      return updated === previous ? updated : writeFileProject(updated, previous)
     })
   } else {
     const db = await projectDatabase()
@@ -287,9 +343,10 @@ export function saveAgentRun(projectId: string, source: Dataset, rules: Rule[], 
 
 export type StoredProjectContent = { kind: 'worksheet' | 'result' | 'result-chart'; projectId: string; id: string }
 
-export async function deleteProjectContent(target: StoredProjectContent) {
+export async function deleteProjectContent(target: StoredProjectContent, expected?: ProjectSummary) {
   let backupId: string | undefined
   function edit(project: Project) {
+    if (expected) checkVersion(project, expected)
     if (target.kind === 'worksheet') {
       const data = projectWorksheets(project).find(sheet => sheet.dataset.id === target.id)?.dataset
       if (!data) throw new Error('此工作表已不存在。')
@@ -319,12 +376,20 @@ export async function deleteProjectContent(target: StoredProjectContent) {
   return { project: changed, cleanup }
 }
 
-export async function deleteProject(id: string): Promise<boolean> {
-  if (await readFileProject(id).catch(() => undefined)) {
+export async function deleteProject(id: string, expected?: ProjectSummary): Promise<boolean> {
+  function verify(current: Project) {
+    if (expected && (current.saveVersion !== expected.saveVersion || current.updatedAt !== expected.updatedAt)) {
+      throw new Error('项目已更新，请核对最新内容后再删除。')
+    }
+  }
+  if (fileBacked.has(id) || await readFileProject(id)) {
     return fileProjectWrite(id, async () => {
       const project = await readFileProject(id)
+      if (!project) return true
+      verify(project)
       const backupIds = projectBackupIds(project)
-      await removeFileProject(id)
+      await removeFileProject(project)
+      fileBacked.delete(id)
       removeProjectSummary(id)
       const deleted = await Promise.allSettled(backupIds.map(backupId => fileProjectWrite('snapshot:' + backupId, () => removeFileSnapshot(backupId))))
       return deleted.every(result => result.status === 'fulfilled')
@@ -333,11 +398,13 @@ export async function deleteProject(id: string): Promise<boolean> {
   const db = await projectDatabase()
   const hasBackups = db.objectStoreNames.contains('workbooks')
   const separateBackupIds = new Set<string>()
+  let failure: unknown
   await localTransaction(db, 'projects', 'readwrite', (store, transaction) => {
     const existing: IDBRequest<Project | undefined> = store.get(id)
     existing.onsuccess = () => {
       const project = existing.result
       if (!project) return
+      try { verify(project) } catch (error) { failure = error; transaction.abort(); return }
       store.delete(id)
       for (const backupId of projectBackupIds(project)) {
         separateBackupIds.add(backupId)
@@ -353,7 +420,7 @@ export async function deleteProject(id: string): Promise<boolean> {
       }
     }
     return existing
-  }, hasBackups ? ['workbooks'] : [])
+  }, hasBackups ? ['workbooks'] : []).catch(error => { throw failure ?? error })
   removeProjectSummary(id)
   if (!separateBackupIds.size) return true
   try {
