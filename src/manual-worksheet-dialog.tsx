@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from './interface-language'
 import { applyEntry, needsEntryCopy, pasteRecords, pastedRows, repeatedIds, type EntryMode, type Field } from './manual-worksheet'
+import { profileOf } from './project-profile'
 import { projectWorksheets, worksheetName } from './project-worksheets'
 import { numberText, type Project } from './research'
 import { parseClipboard } from './text-table'
@@ -55,8 +56,9 @@ export default function ManualWorksheetDialog({ project, mode, close, apply }: {
   const source = create ? undefined : project.dataset ?? undefined
   const copy = source && needsEntryCopy(source)
   const [title, setTitle] = useState(() => t('工作表 {n}', { n: projectWorksheets(project).length + 1 }))
-  const [unit, setUnit] = useState(t('案件'))
-  const [fields, setFields] = useState<Field[]>(() => addColumn ? [blank()] : source?.variables ?? defaults.map(v => ({ ...v, name: t(v.name) })))
+  const template = create && profileOf(project.profile) || undefined
+  const [unit, setUnit] = useState(t(template?.unit ?? '案件'))
+  const [fields, setFields] = useState<Field[]>(() => addColumn ? [blank()] : source?.variables ?? (template?.fields ?? defaults).map(v => ({ ...v, name: t(v.name) })))
   const [values, setValues] = useState<string[]>(() => fields.map(() => ''))
   const [pasting, setPasting] = useState(false)
   const [text, setText] = useState('')

@@ -98,12 +98,12 @@ export function useProjectEditor({ keepSummary, preferences, setWorkbookStatus }
     if (!writer.dirty) display({ ...preserveAgentWork(item, current), updatedAt: item.updatedAt })
   }
 
-  function update(item: Project, existingOnly = true, sync = true) {
+  function update(item: Project, existingOnly = true, sync = true, coalesceText = false) {
     // Ignore a delayed callback from a worksheet that has already been closed.
     if (item.id !== currentProject.current?.id) return
     display(item)
     if (!writer.failed) setSaveState('saving')
-    writer.submit(item, existingOnly, sync)
+    writer.submit(item, existingOnly, sync, coalesceText)
   }
   function retry() {
     setSaveState('saving')

@@ -1,5 +1,5 @@
-import { DirectionPicker } from './direction-picker'
-import type { ProjectDirection } from './project-direction'
+import { profileOf } from './project-profile'
+import { ProfileFields } from './direction-picker'
 import { useTranslation } from './interface-language'
 import { useEffect, useState } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
@@ -12,7 +12,7 @@ import { Modal, errorMessage } from './ui'
 export type PreparedWorksheet = { data: Dataset; source?: SourceSnapshot }
 export type PreprocessInput = { files: File[] } | { data: Dataset }
 
-type DraftSheet = { id: number; file: FilePreview; title: string; header: number; use: boolean; unit: string }
+type DraftSheet = { id: number; file: FilePreview; title: string; header: number; use: boolean; unit?: string }
 type Drafts = { sheets: DraftSheet[]; errors: string[] }
 
 function canImport(file: FilePreview, header: number) {
@@ -25,7 +25,7 @@ async function previews(files: File[]): Promise<Drafts> {
   const errors: string[] = []
   function add(file: FilePreview) {
     const header = Math.max(0, file.rows.findIndex(row => row.some(value => value !== null)))
-    sheets.push({ id: sheets.length, file, header, title: file.sheet || file.name, unit: file.workbook?.unit || '案件', use: canImport(file, header) })
+    sheets.push({ id: sheets.length, file, header, title: file.sheet || file.name, unit: file.workbook?.unit, use: canImport(file, header) })
   }
   for (const file of files) {
     try {
@@ -42,13 +42,13 @@ async function previews(files: File[]): Promise<Drafts> {
 
 export function PreprocessImport({ input, projects, currentProject, close, commit }: {
   input: PreprocessInput; projects: ProjectSummary[]; currentProject?: string; close: () => void
-  commit: (worksheets: PreparedWorksheet[], target: string, name: string, direction: ProjectDirection) => Promise<void>
+  commit: (worksheets: PreparedWorksheet[], target: string, name: string, profile: string) => Promise<void>
 }) {
   const t = useTranslation()
   const initialData = 'data' in input ? input.data : undefined
   const [drafts, setDrafts] = useState<Drafts>()
   const [previewId, setPreviewId] = useState<number>()
-  const [direction, setDirection] = useState<ProjectDirection>('empirical')
+  const [profile, setProfile] = useState('')
   const [target, setTarget] = useState(currentProject ?? '')
   const [name, setName] = useState(() => 'files' in input
     ? input.files[0]?.name.replace(dataFileExtension, '').slice(0, 80) || '新建项目' : input.data.source.slice(0, 80))
@@ -60,7 +60,9 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
     void previews(input.files).then(value => { if (current) setDrafts(value) })
     return () => { current = false }
   }, [input])
-  const available = drafts?.sheets ?? []
+  const targetProfile = target ? projects.find(p => p.id === target)?.profile : profile
+  const fallbackUnit = t(profileOf(targetProfile)?.unit ?? '案件')
+  const available = (drafts?.sheets ?? []).map(sheet => ({ ...sheet, unit: sheet.unit ?? fallbackUnit }))
   const selected = available.filter(item => item.use)
   const active = available.find(item => item.id === previewId) ?? selected[0] ?? available[0]
   const pending = 'files' in input && !drafts
@@ -68,7 +70,7 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
   const headings = initialData ? initialData.variables.map(variable => variable.name) : active?.file.rows[active.header]
   const previewRows = initialData ? initialData.records.slice(0, 4).map(row => initialData.variables.map(variable => row.values[variable.id]))
     : active?.file.rows.slice(active.header + 1, active.header + 5)
-  const canSave = count > 0 && (!!target || !!name.trim()) && (!!initialData || selected.every(item => item.unit.trim())) && !saving
+  const canSave = count > 0 && (!!target || !!name.trim() && !!profile) && (!!initialData || selected.every(item => item.unit.trim())) && !saving
 
   function changeDraft(item: DraftSheet, update: Partial<Pick<DraftSheet, 'use' | 'header' | 'unit'>>) {
     setDrafts(previous => previous && { ...previous, sheets: previous.sheets.map(sheet => sheet.id === item.id ? { ...sheet, ...update } : sheet) })
@@ -85,7 +87,7 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
           return { data, source: { id: data.id, original: file.original } }
         } catch (error) { throw new Error(`${title}。 ${errorMessage(error)}`) }
       })
-      await commit(worksheets, target, name.trim(), direction)
+      await commit(worksheets, target, name.trim(), profile)
     } catch (error) { setError(errorMessage(error)); setSaving(false) }
   }
 
@@ -99,7 +101,7 @@ export function PreprocessImport({ input, projects, currentProject, close, commi
           </select></label>
           {!target && <label>{t('项目名称')}<input required maxLength={80} value={name} disabled={saving}
             onChange={event => setName(event.target.value)} /></label>}
-          {!target && <DirectionPicker compact disabled={saving} value={direction} change={setDirection} />}
+          {!target && <ProfileFields disabled={saving} value={profile} change={setProfile} />}
         </div>
         {pending && <p role="status">{t('正在读取文件和工作表…')}</p>}
         {!!available.length && <section aria-label={t('待导入工作表')} className="preprocess-sheet-picker">

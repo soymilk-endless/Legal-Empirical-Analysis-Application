@@ -1,3 +1,4 @@
+import type { DesignNotes } from './project-profile'
 import type { ProjectDirection } from './project-direction'
 import { measure } from './cell-number'
 import type { ChartView } from './chart-view'
@@ -75,6 +76,8 @@ export type Result = {
 }
 export type Project = {
   direction?: ProjectDirection
+  profile?: string
+  designNotes?: DesignNotes
   id: string
   name: string
   saveVersion?: string

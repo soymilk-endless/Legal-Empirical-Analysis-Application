@@ -1,6 +1,8 @@
+import { projectEnglish } from './interface-english-projects'
 import { workbenchEnglish } from './interface-english-workbench'
 
 export const englishInterface: Readonly<Record<string, string>> = {
+  ...projectEnglish,
   ...workbenchEnglish,
   "法学实证分析": "Legal Empirical Analysis",
   "项目": "Projects",

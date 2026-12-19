@@ -34,7 +34,7 @@ export function parseGuide(source: string): GuideChapter[] {
 }
 
 const chapterHints: Record<string, string> = {
-  overview: '用示例', report: '用示例', data: '录入记录', variables: '自己的表格', sample: '自己的表格',
+  overview: '新建项目', report: '用示例', data: '录入记录', variables: '自己的表格', sample: '自己的表格',
   documents: '裁判文书', research: '法律人工智能论文', knowledge: '知识卡片', analysis: '统计方法',
   results: '统计方法', charts: '统计方法', export: '同步与备份', backup: '同步与备份', ai: 'AI 辅助',
 }

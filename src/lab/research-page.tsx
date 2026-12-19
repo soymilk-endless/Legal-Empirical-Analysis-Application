@@ -1,6 +1,7 @@
 import { lazy, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpenCheck, FilePenLine, FlaskConical, History, ListTree, Scale, Search, Upload } from 'lucide-react'
 import { useTranslation } from '../interface-language'
+import { profileOf } from '../project-profile'
 import { projectWorksheets, worksheetName } from '../project-worksheets'
 import { makeId, numberText, ruleName, sampleRecords } from '../research'
 import type { Dataset, Project } from '../research'
@@ -50,8 +51,10 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
   add: (data: Dataset) => void; openImport: () => void; request?: ResearchRequest; consume: () => void
 }) {
   const t = useTranslation()
-  const [papers, setPapers] = useState<OpenPaper[]>(() => [{ value: newPaper('predict'), dirty: false }])
+  const primaryTrack = profileOf(current?.profile ?? summary?.profile)?.track
+  const [papers, setPapers] = useState<OpenPaper[]>(() => [{ value: newPaper(primaryTrack ?? 'predict'), dirty: false }])
   const [activeId, setActiveId] = useState(papers[0].value.id)
+  const previousTrack = useRef(primaryTrack)
   const [detailed, setDetailed] = useState(false)
   const [closing, setClosing] = useState(false)
   const { value: paper, dirty } = papers.find(item => item.value.id === activeId) ?? papers[0]
@@ -78,7 +81,7 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
   useEffect(() => {
     let active = true
     const blank = papers[0]
-    void latestPaper(projectId).then(saved => {
+    void latestPaper(projectId, primaryTrack).then(saved => {
       if (active && saved) {
         setPapers(all => all.length === 1 && all[0] === blank
           ? [{ value: { ...saved, id: blank.value.id }, dirty: false }] : all)
@@ -114,6 +117,15 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
     if (position >= 0) setActiveId(papers[position].value.id)
     else openPaper(newPaper(next))
   }
+  // The lab can stay mounted while the profile is changed in Overview.
+  // Keep every edited tab and activate the newly selected specialty.
+  useEffect(() => {
+    if (primaryTrack === previousTrack.current) return
+    previousTrack.current = primaryTrack
+    if (!primaryTrack) return
+    setTool(undefined)
+    selectTrack(primaryTrack)
+  }, [primaryTrack])
   function openTool(next: Tool) {
     setDetailed(true); setTool(next)
     setVisited(prev => new Set([...prev, next]))
@@ -138,7 +150,11 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
       return
     }
     if (request.project.id !== projectId) return
-    if (request.kind === 'overview') setTool(undefined)
+    if (request.kind === 'overview') {
+      setTool(undefined)
+      const preferred = profileOf(request.project.profile)?.track
+      if (preferred) selectTrack(preferred)
+    }
     if (request.project.dataset && (request.kind === 'import' || !source.project)) {
       chooseSource({ project: request.project, filtered: true })
     }

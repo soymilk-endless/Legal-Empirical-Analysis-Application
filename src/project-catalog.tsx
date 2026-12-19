@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Folder, FolderOpen, Search, Star, Trash2 } from 'lucide-react'
 import { useTranslation } from './interface-language'
 import { dateTime, numberText } from './research'
+import { disciplineKeys, disciplines, profileOf, profilePath } from './project-profile'
 import type { ProjectSummary } from './storage'
 import { Paginated } from './ui'
 
@@ -22,6 +23,9 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
   projects: ProjectSummary[]; opening: string; select: (id: string) => void; askToDelete: (summary: ProjectSummary) => void
 }) {
   const t = useTranslation()
+  const [subject, setSubject] = useState('')
+  const subjects = disciplineKeys.filter(key => projects.some(p => profileOf(p.profile)?.discipline === key))
+  const selectedSubject = subjects.some(key => key === subject) ? subject : ''
   const [query, setQuery] = useState('')
   const [order, setOrder] = useState<Ordering>('recent')
   const [favorites, setFavorites] = useState(readFavorites)
@@ -51,7 +55,8 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
     const keywords = query.trim().normalize('NFKC').toLowerCase().split(/\s+/u)
     const filtered = projects.filter(item => {
       if (filterStars && !favorites.has(item.id)) return false
-      const name = [item.name, directionName(item.direction), t(directionName(item.direction))].join(' ').normalize('NFKC').toLowerCase()
+      if (selectedSubject && profileOf(item.profile)?.discipline !== selectedSubject) return false
+      const name = [item.name, profilePath(item.profile) || directionName(item.direction), profilePath(item.profile, t) || t(directionName(item.direction))].join(' ').normalize('NFKC').toLowerCase()
       return keywords.every(keyword => name.includes(keyword))
     })
     return filtered.sort((a, b) => {
@@ -61,7 +66,7 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
         : order === 'results' ? b.resultCount - a.resultCount : 0
       return difference || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || byTitle.compare(a.name, b.name)
     })
-  }, [projects, query, order, favorites, filterStars, t])
+  }, [projects, query, order, favorites, filterStars, selectedSubject, t])
   return <section className="panel project-list" aria-label={t('项目列表')}>
     <div className="panel-header wrap catalog-tools">
       <h2>{t('项目列表')} <span className="muted" role="status">{items.length}{(query.trim() || filterStars) && ' / ' + projects.length}</span></h2>
@@ -69,11 +74,15 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
         {starred && <button className="text-button favorites-filter" aria-pressed={filterStars} onClick={() => setOnlyStars(!filterStars)}>
           <Star size={14} fill={filterStars ? 'currentColor' : 'none'} />{t('只看星标')}</button>}
         <div className="catalog-search"><Search size={16} aria-hidden="true" />
-          <input type="search" aria-label={t('搜索项目名称')} placeholder={t('名称或研究方向')} value={query} maxLength={100}
+          <input type="search" aria-label={t('搜索项目名称')} placeholder={t('名称、学科或方向')} value={query} maxLength={100}
             onChange={event => setQuery(event.target.value)} onKeyDown={event => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing && items.length === 1) select(items[0].id)
             }} />
         </div>
+        {subjects.length > 0 && <select aria-label={t('按学科筛选')} value={selectedSubject} onChange={e => setSubject(e.target.value)}>
+          <option value="">{t('全部学科')}</option>
+          {subjects.map(key => <option key={key} value={key}>{t(disciplines[key])}</option>)}
+        </select>}
         <select aria-label={t('项目排序')} value={order} onChange={e => setOrder(e.target.value as Ordering)}>
           <option value="recent">{t('最近更新')}</option>
           <option value="name">{t('项目名称')}</option>
@@ -86,16 +95,16 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
     {!!items.length && <div className="catalog-grid catalog-head" aria-hidden="true">
       <span>{t('项目名称')}</span><span>{t('工作表')}</span><span>{t('记录数')}</span><span>{t('分析结果')}</span><span>{t('最近更新')}</span>
     </div>}
-    {items.length ? <Paginated key={query + ':' + order + filterStars} count={items.length}>{(start, end) => items.slice(start, end).map(item =>
+    {items.length ? <Paginated key={query + ':' + order + filterStars + selectedSubject} count={items.length}>{(start, end) => items.slice(start, end).map(item =>
       <div className="project-row" key={item.id}>
         <button className="project-item catalog-grid" onClick={() => select(item.id)} disabled={opening === item.id}>
-          <span className="catalog-name"><span className="small-tile"><Folder size={19} /></span><span className="catalog-identity"><strong>{item.name}</strong><small>{t(directionName(item.direction))}
+          <span className="catalog-name"><span className="small-tile"><Folder size={19} /></span><span className="catalog-identity"><strong>{item.name}</strong><small>{profilePath(item.profile, t) || t(directionName(item.direction))}
             {unfinished.research.includes(item.id) && <span className="project-unsaved"> · {t('研究草稿待保存')}</span>}
             {unfinished.report.includes(item.id) && <span className="project-unsaved"> · {t('分析未完成')}</span>}
           </small></span>
             {opening === item.id && <small role="status">{t('正在打开…')}</small>}</span>
           <span className="catalog-count">{item.worksheetCount ?? '—'}<span>{t('工作表')}</span></span>
-          <span className="catalog-count">{item.recordCount === null ? item.direction === 'ai' ? '—' : t('待导入数据') : <>{numberText(item.recordCount)}<span>{t('条记录')}</span></>}</span>
+          <span className="catalog-count">{item.recordCount === null ? t('研究设计') : <>{numberText(item.recordCount)}<span>{t('条记录')}</span></>}</span>
           <span className="catalog-count">{item.resultCount}<span>{t('项结果')}</span></span>
           <time dateTime={item.updatedAt}>{item.updatedAt ? dateTime(item.updatedAt) : '—'}</time>
         </button>
@@ -107,10 +116,10 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
       </div>)}</Paginated> : !projects.length ? <div className="catalog-empty">
         <FolderOpen size={30} strokeWidth={1.5} />
         <p>{t('本机暂无保存的项目。')}</p>
-        <small>{t('导入表格，或体验示例项目，保存后会显示在这里。')}</small>
+        <small>{t('选择学科创建项目，或打开示例项目。')}</small>
       </div> : <div className="panel-body actions wrap">
         <span>{t('没有符合条件的项目。')}</span>
-        <button type="button" className="text-button" onClick={() => { setQuery(''); setOnlyStars(false) }}>{t('清空搜索')}</button>
+        <button type="button" className="text-button" onClick={() => { setQuery(''); setOnlyStars(false); setSubject('') }}>{t('清空搜索')}</button>
       </div>}
   </section>
 }

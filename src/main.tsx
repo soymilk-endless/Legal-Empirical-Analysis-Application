@@ -1,5 +1,8 @@
-import { directionName, type ProjectDirection } from './project-direction'
-import { DirectionPicker } from './direction-picker'
+import { directionName } from './project-direction'
+import { profileOf, profilePath, suggestedSettings, type Advice } from './project-profile'
+import { NavigationGroup, disclosureKey, useNavigationDrawer } from './project-navigation'
+import { downloadProjectTemplate } from './project-template'
+import type { ProjectStart } from './project-builder'
 import { ProjectSession, useProjectSessions } from './project-sessions'
 import { TechnicalText } from './technical-text'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -22,7 +25,7 @@ import type { ChartTarget } from './chart-view'
 import { hiddenChartTemplates } from './local-graphics'
 import { DesktopDownloads } from './desktop-download'
 import { DesktopUpdateStatus, useDesktopUpdate } from './desktop-update'
-import { caseTemplateUrl, dataFileExtension, dataFormats, downloadWorksheetData, readFile } from './files'
+import { templateName, caseTemplateUrl, dataFileExtension, dataFormats, downloadWorksheetData, readFile } from './files'
 import type { DataFormat, FilePreview, TextDataFormat } from './files'
 import { loadPreferences, PageSizeContext, savePreferences } from './preferences'
 import type { WorkspacePage } from './preferences'
@@ -47,6 +50,7 @@ import type { WorksheetAction, WorksheetCommand } from './worksheet-grid'
 import { errorMessage, Modal } from './ui'
 import './styles.css'
 import './workspace.css'
+import './project-workspace.css'
 
 declare const __BUILD_TIME__: string
 declare const __APP_VERSION__: string
@@ -109,12 +113,12 @@ function App() {
   const [page, setPage] = useState<Page>('overview')
   const [knowledgeModule, setKnowledgeModule] = useState<KnowledgeModule>()
   const [knowledgeEntry, setKnowledgeEntry] = useState<{ card: string; from: 'analysis' | 'results' | 'ai' }>()
-  const [modal, setModal] = useState<'import' | 'template' | 'create-from-file' | 'report-import' | 'research-import' | 'settings' | 'compute' | 'join' | 'sheets' | 'workbook-export' | 'package-export' | 'package-import' | 'quick' | 'help' | 'new-import' | EntryMode | null>(null)
+  const [modal, setModal] = useState<'import' | 'template' | 'create-from-file' | 'report-import' | 'research-import' | 'settings' | 'compute' | 'join' | 'sheets' | 'workbook-export' | 'package-export' | 'package-import' | 'quick' | 'help' | EntryMode | null>(null)
   const [importFormat, setImportFormat] = useState<DataFormat>()
   const [settingsSection, setSettingsSection] = useState<'workspace' | 'api'>('workspace')
   const [naming, setNaming] = useState<'create' | 'rename' | null>(null)
   const [packageFile, setPackageFile] = useState<File>()
-  const [fileDraft, setFileDraft] = useState<{ filename: string; preview: Promise<FilePreview>; name: string }>()
+  const [fileDraft, setFileDraft] = useState<{ filename: string; preview: Promise<FilePreview>; name: string; profile?: string }>()
   const [preferences, setPreferences] = useState(loadPreferences)
   const t = useInterface(preferences.language)
   const [aiSecrets, setAiSecrets] = useState<AiSecrets>({})
@@ -125,16 +129,16 @@ function App() {
   const reports = useProjectSessions()
   const studies = useProjectSessions()
   const [archive, setArchive] = useState<{ id?: string }>()
-  const [initialDirection, setInitialDirection] = useState<ProjectDirection>('empirical')
+  const [builderRequest, setBuilderRequest] = useState<ProjectStart>()
   const [researchRequest, setResearchRequest] = useState<ResearchRequest>()
   const [reportSource, setReportSource] = useState<AgentSource>()
-  const [reportProjectName, setReportProjectName] = useState('')
   const [worksheetCommand, setWorksheetCommand] = useState<WorksheetCommand>()
   const worksheetSerial = useRef(0)
   const [settings, setSettings] = useState<Settings>(defaultSettings(null))
   const [chartSelection, setChartSelection] = useState<ChartTarget>()
   const [selectedResult, setSelectedResult] = useState('')
   const [menu, setMenu] = useState(false)
+  const { drawer, trigger } = useNavigationDrawer(menu, setMenu)
   const [projectTreeOpen, setProjectTreeOpen] = useState(true)
   const [sidebarOverride, setSidebarOverride] = useState<boolean>()
   const [preprocessInput, setPreprocessInput] = useState<PreprocessInput>()
@@ -155,7 +159,8 @@ function App() {
   const editor = useProjectEditor({ keepSummary, preferences: preferencesRef, setWorkbookStatus })
   const { project, currentProject, saveState, update } = editor
   const views = project?.direction === 'ai' ? [projectViews[0], projectViews[2], projectViews[1], ...projectViews.slice(3)] : projectViews
-  const worksheets = useMemo(() => project ? projectWorksheets(project) : [], [project])
+  const worksheets = useMemo(() => project ? projectWorksheets(project) : [],
+    [project?.dataset, project?.otherWorksheets, project?.rules, project?.worksheetIndex])
   const recentProjects = useMemo(() => [...projectList].sort((a, b) =>
     (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')), [projectList])
   const worksheetPage = !!project && (page === 'data' || page === 'variables')
@@ -208,7 +213,13 @@ function App() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return
-      if (menu && event.key === 'Escape') { setMenu(false); return }
+      if ((event.metaKey || event.ctrlKey) && event.key === '\\' && !event.altKey && !event.shiftKey &&
+        !modal && !document.querySelector('dialog[open]')) {
+        event.preventDefault()
+        if (window.matchMedia('(max-width: 740px)').matches) setMenu(value => !value)
+        else setSidebarOverride(!sidebarExpanded)
+        return
+      }
       const help = event.key === 'F1' && !event.metaKey && !event.ctrlKey
       if (event.altKey || event.shiftKey || !help && ((!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== 'k')) return
       if (modal || document.querySelector('dialog[open]') || event.target instanceof HTMLElement &&
@@ -219,7 +230,7 @@ function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [menu, modal])
+  }, [menu, modal, sidebarExpanded])
 
   function navigate(next: Page) {
     cancelProjectOpen()
@@ -233,6 +244,7 @@ function App() {
     if (next === 'charts') setChartSelection(undefined)
     setMenu(false)
     setNaming(null)
+    setBuilderRequest(undefined)
     setFileDraft(undefined)
     window.scrollTo({ top: 0 })
   }
@@ -244,7 +256,7 @@ function App() {
 
   function openProject(item: Project, destination?: Page, saved = false) {
     const resume = studies.retained.includes(item.id) ? 'research' : reports.retained.includes(item.id) ? 'report' : undefined
-    const start = item.direction === 'ai' ? 'research' : item.direction === 'economics' ? 'overview' : preferences.projectView
+    const start = item.direction === 'ai' ? 'research' : item.profile && !item.dataset || item.direction === 'economics' ? 'overview' : preferences.projectView
     studies.close(item.id)
     reports.close(item.id)
     if (item.id !== currentProject.current?.id) {
@@ -286,9 +298,11 @@ function App() {
     else navigate(id)
   }
 
-  async function startNewProject() {
+  async function startNewProject() { return beginProject(false) }
+
+  async function beginProject(withFile: boolean) {
     if (await openProjectList()) {
-      setInitialDirection('empirical')
+      setBuilderRequest({ withFile })
       setNaming('create')
     }
   }
@@ -362,15 +376,15 @@ function App() {
     }
   }
 
-  async function commitPreprocess(sheets: PreparedWorksheet[], target: string, name: string, direction: ProjectDirection) {
+  async function commitPreprocess(sheets: PreparedWorksheet[], target: string, name: string, profile: string) {
     await editor.flush()
     const current = currentProject.current
     const saved = target ? current?.id === target ? current : await loadProject(target) : undefined
     if (target && !saved) throw new Error('指定的项目已不存在，请重新选择。')
-    const base: Project = saved ?? { id: makeId(), name, direction, dataset: null, rules: [], results: [] }
+    const base = saved ?? blankProject(name, profile)
     const item = appendProjectWorksheets(base, sheets.map(sheet => sheet.data))
     const committed = await saveProject(item, sheets.flatMap(sheet => sheet.source ? [sheet.source] : []), !!saved)
-    openProject(committed, saved || direction === 'empirical' ? 'data' : undefined, true)
+    openProject(committed, saved || base.direction === 'empirical' ? 'data' : undefined, true)
     setPreprocessInput(undefined)
   }
 
@@ -388,55 +402,52 @@ function App() {
   function openPackage(file?: File) {
     cancelProjectOpen()
     setPackageFile(file)
-    setNaming(null)
+    if (project) setNaming(null)
     setModal('package-import')
   }
 
-  function useProjectFile(file: File, current = false) {
+  function useProjectFile(file: File, current = false, proposed = '', profile?: string) {
     if (/\.lawproj$/iu.test(file.name)) { openPackage(file); return }
     cancelProjectOpen()
-    const name = file.name.replace(dataFileExtension, '').trim().slice(0, 80) || '新建项目'
+    const name = proposed || file.name.replace(dataFileExtension, '').trim().slice(0, 80) || '新建项目'
     const preview = readFile(file)
     void preview.catch(() => {})
-    setFileDraft({ filename: file.name, preview, name })
-    setNaming(null)
+    setFileDraft({ filename: file.name, preview, name, profile })
+    if (current) setNaming(null)
     setModal(current ? 'import' : 'create-from-file')
   }
 
   async function importProjectFile(name: string, data: Dataset, source: SourceSnapshot, connection?: WorkbookConnection,
-    existing?: Project, destination: 'data' | 'report' | 'research' = 'data', replace = false, direction: ProjectDirection = 'empirical') {
+    existing?: Project, destination: 'data' | 'report' | 'research' = 'data', replace = false, profile?: string) {
     await editor.flush()
     const base = existing && currentProject.current
     if (existing && (base?.id !== existing.id || base.dataset?.id !== existing.dataset?.id)) {
       throw new Error('项目已切换，请重新打开。')
     }
-    const draft: Project = !base ? { id: makeId(), name, direction, dataset: data, rules: [], results: [] }
+    const draft: Project = !base ? { ...blankProject(name, profile), dataset: data }
       : replace ? { ...base, dataset: data, rules: [] } : appendProjectWorksheets(base, [data])
     const item = await saveProject(draft, source, !!base)
     connectImportedWorkbook(data, connection)
     if (destination === 'report') setReportSource({ projectId: item.id, worksheetId: data.id, scope: 'filtered' })
     if (destination === 'research') setResearchRequest({ kind: 'import', project: item })
-    openProject(item, base || direction === 'empirical' ? destination : undefined, true)
+    openProject(item, base || draft.direction === 'empirical' ? destination : undefined, true)
     if (replace && base && !await cleanupReplacedBackups(base, item) && currentProject.current?.id === item.id) {
       setWorkbookStatus('工作表已替换，旧导入备份未能清理。')
     }
     closeDialog()
   }
 
-  function createProject(name: string, direction: ProjectDirection) {
-    const item: Project = { id: makeId(), name, direction, dataset: null, rules: [], results: [] }
-    openProject(item, direction === 'empirical' ? 'data' : undefined)
-    update(item, false)
-    setModal(null)
+  function blankProject(name: string, profile?: string): Project {
+    const topic = profileOf(profile)
+    if (!topic) throw new Error(t('请选择细分方向。'))
+    return { id: makeId(), name, profile, direction: topic.direction, dataset: null, rules: [], results: [] }
   }
 
-  function saveName(name: string, direction: ProjectDirection) {
-    if (naming === 'rename' && project) {
-      update({ ...project, name })
-      setNaming(null)
-      return
-    }
-    createProject(name, direction)
+  function createProject(name: string, profile: string) {
+    const item = blankProject(name, profile)
+    openProject(item)
+    update(item, false)
+    setModal(null)
   }
 
   function addDerivedSheet(data: Dataset, rules: Project['rules']) {
@@ -589,8 +600,10 @@ function App() {
     setWorksheetCommand({ action: 'locate', row, serial: ++worksheetSerial.current })
   }
 
-  function openAnalysis(method: Settings['method']) {
-    setSettings(current => settingsForMethod(project?.dataset ?? null, method, current))
+  function openAnalysis(method: Settings['method'], advice?: Advice) {
+    const preferred = project?.dataset && advice ? suggestedSettings(project.dataset, advice, t) : undefined
+    setSettings(current => advice && !preferred ? { method, group: '', outcome: '', extra: [] } :
+      settingsForMethod(project?.dataset ?? null, method, preferred ?? current))
     navigate('analysis')
   }
 
@@ -626,7 +639,9 @@ function App() {
           label: dataFormats[format].label, action: () => openImport(format),
         })),
         { label: '添加工作表', action: () => navigate('documents'), divider: true },
-        { label: 'Excel 模板', action: () => setModal('template') },
+        ...(project?.profile ? [{ label: '按此结构建表', action: () => setModal('new-sheet') }] : []),
+        ...(!project?.profile || profileOf(project.profile)?.discipline === 'law' ?
+          [{ label: project?.profile ? '裁判文书模板' : 'Excel 模板', action: () => setModal('template') }] : []),
       ] },
       { label: '下载', items: [
         ...(project?.dataset ? [
@@ -635,7 +650,8 @@ function App() {
             label: dataFormats[format].label, action: () => void doWorkbookAction(format), disabled: workbookBusy,
           })),
         ] : []),
-        { label: 'Excel 模板', href: caseTemplateUrl, divider: !!project?.dataset },
+        project?.profile ? { label: 'Excel 模板', action: () => downloadProjectTemplate(project.profile!, t), divider: !!project.dataset }
+          : { label: 'Excel 模板', href: caseTemplateUrl, download: templateName, divider: !!project?.dataset },
         ...(workbookControls.backup ? [{ label: '导入备份', action: workbookControls.backup, disabled: workbookBusy }] : []),
       ] },
       ...(project?.dataset ? [{ label: '选表导出 Excel', action: () => setModal('workbook-export') }] : []),
@@ -705,7 +721,8 @@ function App() {
       items.push({ section: t(section), label: t(label), command: label, keywords: [label, keywords].join(' '), run })
     }
     const recent = commandsOnly ? [] : recentProjects.filter(item => item.id !== project?.id).map(item => ({
-      section: t('项目'), label: item.name, detail: item.recordCount === null ? t('待导入数据') :
+      section: t('项目'), label: item.name, keywords: profilePath(item.profile) + ' ' + profilePath(item.profile, t),
+      detail: item.recordCount === null ? profilePath(item.profile, t) || t('研究设计') :
         t('{records} 条记录 · {results} 项结果', { records: item.recordCount, results: item.resultCount }),
       run: () => { if (project) void openStorageProject(item.id); else void selectProject(item.id) },
     }))
@@ -732,7 +749,7 @@ function App() {
     } else {
       items.push(...recent.slice(0, 4))
       if (page !== 'overview') add('项目', '返回项目列表', openProjectList)
-      add('文件', '导入数据', () => { setReportProjectName(''); setModal('new-import') }, 'Excel CSV TSV JSON JSONL')
+      add('文件', '导入数据', () => beginProject(true), 'Excel CSV TSV JSON JSONL')
       add('项目', '恢复项目包', () => openPackage(), 'lawproj')
     }
     add('项目', '新建项目', startNewProject)
@@ -771,14 +788,8 @@ function App() {
     return items.concat(recent.slice(project ? 0 : 4))
   }
 
-  const nameField = naming && <ProjectNameField key={`${naming}:${project?.id}`}
-    initialDirection={naming === 'create' ? initialDirection : undefined}
-    defaultName={naming === 'rename' ? project?.name : undefined}
-    action={t(naming === 'rename' ? '保存名称' : '创建项目')}
-    save={saveName} cancel={() => {
-      setNaming(null)
-      setFileDraft(undefined)
-    }} />
+  const nameField = naming === 'rename' && project && <ProjectNameField key={project.id} defaultName={project.name}
+    save={name => { update({ ...project, name }); setNaming(null) }} cancel={() => setNaming(null)} />
 
   let body
   if (page === 'documents' || page === 'ai' || page === 'report' || page === 'research') body = null
@@ -790,16 +801,16 @@ function App() {
   </Suspense>
   else if (!project) body = <WorkspaceHome projects={projectList}
     unfinished={{ research: studies.retained, report: reports.retained }} opening={openingProject} select={selectProject} askToDelete={askToDelete}
-    create={startNewProject} restore={() => openPackage()} prepare={() => navigate('documents')} useFile={useProjectFile}
-    filename={fileDraft?.filename} nameField={nameField} notice={deleteNotice}
+    restore={() => openPackage()} notice={deleteNotice} builder={{ request: builderRequest, create: createProject,
+      editing: active => setNaming(active ? 'create' : null), useFile: (file, name, profile) => useProjectFile(file, false, name, profile) }}
     example={async item => { openProject(await saveProject(item), 'overview', true) }} />
-  else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} model={openAnalysis} compute={() => setModal('compute')} report={openReportWorkspace}
-    save={next => update(next, true, false)} openResult={id => { setSelectedResult(id); navigate('results') }}
+  else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} model={openAnalysis} importData={() => openImport()} compute={() => setModal('compute')} report={openReportWorkspace}
+    save={(next, typing) => update(next, true, false, typing)} openResult={id => { setSelectedResult(id); navigate('results') }}
     createSheet={() => setModal('new-sheet')} manage={() => setModal('sheets')} selectSheet={index => { selectWorksheet(index); navigate('data') }} research={() => {
       setResearchRequest({ kind: 'overview', project })
       navigate('research')
     }} />
-  else if (page === 'data') body = <DataPage key={project.dataset?.id ?? 'empty'} data={project.dataset}
+  else if (page === 'data') body = <DataPage key={project.dataset?.id ?? 'empty'} data={project.dataset} profile={project.profile}
     tools={{ create: () => setModal('new-sheet'), append: () => setModal('add-rows'),
       restructure: dataset => {
         const current = currentProject.current
@@ -870,15 +881,25 @@ function App() {
       }} />
   }
 
+  const compactNav = !sidebarExpanded && !menu
+  const treeVisible = !compactNav && projectTreeOpen
+  const currentTopic = profileOf(project?.profile)
+  const viewButton = ({ id, title, icon: Icon }: typeof projectViews[number]) =>
+    <button type="button" key={id} title={t(title)} className={id === 'data' ? 'project-data-entry' : undefined}
+      aria-current={page === id ? 'page' : undefined} onClick={() => openView(id)}>
+      <Icon size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label"><TechnicalText text={t(title)} passive /></span>
+    </button>
+  const dataViews = views.slice(3, 6)
+  const resultViews = views.slice(6)
   const openIssue = projectOpenError && <p className="error" role="alert">{t(projectOpenError)}</p>
   const saveIssue = <SaveNotice editor={editor} />
 
   return <LanguageContext.Provider value={t}><PageSizeContext.Provider value={preferences}><div className={sidebarExpanded ? 'shell' : 'shell sidebar-compact'}
     data-table-density={preferences.tableDensity} data-table-grid={preferences.tableGrid ? 'on' : 'off'}>
-    <a className="skip" href="#work-area">{t('跳到工作区')}</a>
+    <a className="skip" inert={menu} href="#work-area">{t('跳到工作区')}</a>
     <button type="button" className="scrim" aria-label={t('关闭导航')} data-visible={menu} aria-hidden={!menu}
-      tabIndex={menu ? 0 : -1} onClick={() => setMenu(false)} />
-    <aside id="app-sidebar" className={`sidebar ${menu ? 'sidebar-open' : ''}`}>
+      tabIndex={-1} onClick={() => setMenu(false)} />
+    <aside ref={drawer} id="app-sidebar" role={menu ? 'dialog' : undefined} aria-modal={menu || undefined} aria-label={t('工作导航')} className={`sidebar ${menu ? 'sidebar-open' : ''}`}>
       <button className="brand" title={t('法学实证分析')} onClick={openProjectList}>
         <span className="brand-icon"><Scale size={23} strokeWidth={1.65} /></span><span className="nav-label"><TechnicalText text={t('法学实证分析')} passive /></span>
       </button>
@@ -887,19 +908,24 @@ function App() {
           <button type="button" className="all-projects" title={t('返回项目列表')} onClick={openProjectList}>
             <ChevronLeft size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label">{t('返回项目列表')}</span>
           </button>
-          <span className="nav-section nav-label">{t(directionName(project.direction))}</span>
-          {views.map(({ id, title, icon: Icon }) => <button type="button" key={id} title={t(title)}
-            className={id === 'data' ? 'project-data-entry' : undefined}
-            aria-current={page === id ? 'page' : undefined} onClick={() => openView(id)}>
-            <Icon size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label"><TechnicalText text={t(title)} passive /></span>
-          </button>)}
+          <span className="nav-section nav-label" title={profilePath(project.profile, t)}>
+            {t(currentTopic?.title ?? directionName(project.direction))}
+          </span>
+          {views.slice(0, 3).map(viewButton)}
+          <NavigationGroup label="数据管理" compact={compactNav} current={dataViews.find(v => v.id === page)?.id}>
+            {dataViews.map(viewButton)}
+          </NavigationGroup>
+          <NavigationGroup label="分析与结果" compact={compactNav} current={resultViews.find(v => v.id === page)?.id}>
+            {resultViews.map(viewButton)}
+          </NavigationGroup>
         </> : <>
-          <button type="button" className="project-tree-toggle" title={t('项目')} aria-expanded={(sidebarExpanded || menu) && projectTreeOpen}
+          <button type="button" className="project-tree-toggle" title={t('项目')} aria-expanded={treeVisible} onKeyDown={event => disclosureKey(event, treeVisible, toggleProjectTree)}
             aria-controls="project-tree" data-active={page === 'overview'} onClick={toggleProjectTree}>
             {projectTreeOpen && (sidebarExpanded || menu) ? <FolderOpen size={19} strokeWidth={1.8} /> : <Folder size={19} strokeWidth={1.8} />}
             <span className="nav-label">{t('项目')}</span><ChevronDown size={15} className="project-tree-chevron" aria-hidden="true" />
           </button>
-          <ul className="sidebar-projects" id="project-tree" aria-label={t('项目')} hidden={!projectTreeOpen || (!sidebarExpanded && !menu)}>
+          <div className="unfold recent-disclosure" id="project-tree" data-open={treeVisible} inert={!treeVisible}>
+          <div><ul className="sidebar-projects" aria-label={t('项目')}>
             {recentProjects.slice(0, 4).map(item => <li key={item.id}>
               <button type="button" title={item.name} disabled={openingProject === item.id} onClick={() => void selectProject(item.id)}>
                 <span>{item.name}</span>
@@ -910,7 +936,7 @@ function App() {
             <li><button type="button" className="sidebar-new-project" onClick={startNewProject}>
               <Plus size={15} /><span>{t('新建项目')}</span>
             </button></li>
-          </ul>
+          </ul></div></div>
           <button type="button" title={t('数据预处理')} aria-current={page === 'documents' ? 'page' : undefined} onClick={() => navigate('documents')}>
             <FileStack size={19} strokeWidth={1.8} /><span className="nav-label"><TechnicalText text={t('数据预处理')} passive /></span>
           </button>
@@ -928,7 +954,7 @@ function App() {
           <SettingsIcon size={19} strokeWidth={1.8} /><span className="nav-label">{t('设置')}</span></button>
         <footer className="sidebar-foot">
           <span>{desktop ? t('桌面版') : t('网页版')}</span><span title={t('更新时间 {time}（北京时间）', { time: dateTime(__BUILD_TIME__) })}>v{__APP_VERSION__}</span>
-          <button type="button" className="sidebar-toggle" onClick={() => setSidebarOverride(!sidebarExpanded)}
+          <button type="button" className="sidebar-toggle" aria-keyshortcuts={'Control+\\ Meta+\\'} onClick={() => setSidebarOverride(!sidebarExpanded)}
             title={sidebarLabel} aria-label={sidebarLabel} aria-expanded={sidebarExpanded} aria-controls="app-sidebar">
             {sidebarExpanded ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
           </button>
@@ -938,10 +964,10 @@ function App() {
         </footer>
       </div>
     </aside>
-    <div className="app">
+    <div className="app" inert={menu}>
       <header className="topbar">
         <div className="breadcrumbs">
-          <button className="icon-button menu-button" onClick={() => setMenu(!menu)} aria-label={menu ? t('关闭导航') : t('打开导航')} aria-expanded={menu} aria-controls="app-sidebar">
+          <button ref={trigger} className="icon-button menu-button" onClick={() => setMenu(!menu)} aria-label={menu ? t('关闭导航') : t('打开导航')} aria-expanded={menu} aria-controls="app-sidebar">
             {menu ? <X size={21} /> : <Menu size={21} />}</button>
           {page === 'knowledge' ? <strong>{t('知识卡片')}</strong> : page === 'ai' ? <strong>{t('AI 辅助')}</strong> : project ? <><button type="button" className="text-button" title={t('项目列表')} onClick={openProjectList}>{t('项目列表')}</button><ChevronRight size={14} />
             <strong title={project.name}>{project.name}</strong>
@@ -1019,7 +1045,7 @@ function App() {
           <DocumentBatchPage pendingWork={setBatchBusy} importData={data => setPreprocessInput({ data })} importTables={files => setPreprocessInput({ files })}
             projectActions={project?.dataset
               ? <button type="button" className="button secondary" onClick={() => navigate('data')}>{t('打开项目数据')}</button>
-              : <a className="button secondary" href={caseTemplateUrl} download><Download size={16} /><TechnicalText text={t('下载 Excel 模板')} passive /></a>} />
+              : <a className="button secondary" href={caseTemplateUrl} download={templateName}><Download size={16} /><TechnicalText text={t('下载 Excel 模板')} passive /></a>} />
           </Suspense>
         </section>}
       </main>
@@ -1091,22 +1117,20 @@ function App() {
     {modal === 'help' && <WorkspaceHelp context={page} items={quickItems(true)} shortcut={shortcut} close={closeDialog}
       quick={() => setModal('quick')} />}
     {modal === 'quick' && <QuickFind items={quickItems()} close={closeDialog} />}
-    {modal === 'new-import' && <ImportDialog close={closeDialog} projectName={reportProjectName} changeProjectName={setReportProjectName}
-      commit={(data, source, connection, _, direction) => importProjectFile(reportProjectName.trim(), data, source, connection, undefined, 'data', false, direction)} />}
     {(modal === 'package-export' && project || modal === 'package-import') &&
       <ProjectPackageDialog project={modal === 'package-export' ? project : undefined} file={packageFile}
         close={() => { setPackageFile(undefined); closeDialog() }}
         restored={result => { setPackageFile(undefined); closeDialog(); openProject(result, result.direction === 'ai' ? 'research' : 'overview', true) }} />}
     {preprocessInput && <PreprocessImport input={preprocessInput} projects={projectList} currentProject={project?.id}
       close={() => setPreprocessInput(undefined)} commit={commitPreprocess} />}
-    {(modal === 'import' || modal === 'template') && project && <ImportDialog
+    {(modal === 'import' || modal === 'template') && project && <ImportDialog profile={project.profile}
       initialPreview={modal === 'import' ? fileDraft?.preview : undefined} close={closeDialog} commit={(data, source, connection, replace) => importProjectFile(project.name, data, source, connection, project, 'data', replace)}
       replacing={!!project.dataset} fromTemplate={modal === 'template'} format={modal === 'import' ? importFormat : undefined} />}
-    {modal === 'create-from-file' && fileDraft && <ImportDialog initialPreview={fileDraft.preview}
+    {modal === 'create-from-file' && fileDraft && <ImportDialog profile={fileDraft.profile} initialPreview={fileDraft.preview}
       projectName={fileDraft.name} changeProjectName={name => setFileDraft({ ...fileDraft, name })}
       close={() => { setFileDraft(undefined); closeDialog() }}
-      commit={(data, source, connection, _, direction) => importProjectFile(fileDraft.name.trim(), data, source, connection, undefined, 'data', false, direction)} />}
-    {(modal === 'report-import' || modal === 'research-import') && project && <ImportDialog close={closeDialog}
+      commit={(data, source, connection) => importProjectFile(fileDraft.name.trim(), data, source, connection, undefined, 'data', false, fileDraft.profile)} />}
+    {(modal === 'report-import' || modal === 'research-import') && project && <ImportDialog profile={project.profile} close={closeDialog}
       commit={(data, source, connection) => importProjectFile(project.name, data, source, connection, project,
         modal === 'report-import' ? 'report' : 'research')} />}
     {modal === 'settings' && <SettingsWindow preferences={preferences} aiSecrets={aiSecrets} initialSection={settingsSection} projects={projectList} currentProject={project?.id}
@@ -1154,21 +1178,19 @@ function WorksheetTabs({ project, select, add, manage, busy }: {
   </nav>
 }
 
-function ProjectNameField({ defaultName = '', initialDirection, action, cancel, save }: {
-  defaultName?: string; initialDirection?: ProjectDirection; action: string; cancel: () => void; save: (name: string, direction: ProjectDirection) => void
+function ProjectNameField({ defaultName, cancel, save }: {
+  defaultName: string; cancel: () => void; save: (name: string) => void
 }) {
   const t = useTranslation()
-  const [direction, setDirection] = useState(initialDirection ?? 'empirical')
   const [edited, setEdited] = useState<string>()
   const name = edited ?? defaultName
   return <form className="panel project-name-field" onSubmit={event => {
     event.preventDefault()
-    if (name.trim()) save(name.trim(), direction)
+    if (name.trim()) save(name.trim())
   }} onKeyDown={event => { if (event.key === 'Escape') cancel() }}>
     <label>{t('项目名称')}<input autoFocus required maxLength={80} value={name} onChange={event => setEdited(event.target.value)} /></label>
-    {initialDirection && <DirectionPicker value={direction} change={setDirection} />}
     <div className="actions">
-      <button className="button primary" disabled={!name.trim()}>{action}</button>
+      <button className="button primary" disabled={!name.trim()}>{t('保存名称')}</button>
       <button type="button" className="button secondary" onClick={cancel}>{t('取消')}</button>
     </div>
   </form>

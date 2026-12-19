@@ -1,14 +1,16 @@
-可以直接在对话中生成 Word 和 PDF，并依据本次问题核对表格、图形和解读。
+新建项目时先选学科、大类和方向，填写名称就能开始研究设计。已有项目可直接打开。
 
-[Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.48/Legal-Empirical-Analysis-v0.1.48-windows-x64.exe) · [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.48/Legal-Empirical-Analysis-v0.1.48-macos-arm64.dmg) · [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.48/Legal-Empirical-Analysis.html)
+[Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.49/Legal-Empirical-Analysis-v0.1.49-windows-x64.exe) · [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.49/Legal-Empirical-Analysis-v0.1.49-macos-arm64.dmg) · [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.49/Legal-Empirical-Analysis.html)
 
-## 这一版的变化
+## 项目与研究设计
 
-- 项目可选实证分析、法经济学或人工智能。人工智能研究支持判决预测、法律信息检索和合同生成的论文设计。
-- AI 辅助可按任务调用工具，核对样本、处理缺失、统计和绘图。可以保存结果，或把上次的分析转成另一种报告格式。
-- 多组表格按点名的组别和指标解读。统计计算按原值求差，粘贴的成表按表中列出的数值求差。百分比之间的差距以百分点表示。
-- 报告支持三线表、矢量图、可搜索的 PDF 正文和可编辑的 Word。正式科技报告增加封面、辑要页、中英文摘要、目录和分节页码。
-- 图表可单独导出为 SVG、PDF 或 PNG。照片标记只在所需区域保留位图。
-- 单文件 HTML 内置离线字体、模板、图文指南及五个模拟示例。可从「体验示例项目」开始，无需配置外部模型。
+- 法学、经济学、社会学、公共管理和计算机科学共 25 个细分方向，各自提供研究步骤、观察单位和变量。法学的人工智能项目直接进入判决预测、信息检索或合同生成的论文设计。
+- 项目概览可以记录研究问题和设计笔记，按方向建表、下载空白 Excel 模板。推荐分析按列名和字段类型匹配变量，无法确认时留给用户选择。
+- 在「编辑项目资料」中补选或更换分类。切回原方向可继续编辑原有笔记。项目包保存所有方向的笔记，分享前请先核对内容。
+
+## 导航与操作
+
+- 项目列表支持按学科筛选，名称、学科和研究方向可组合搜索。
+- 左栏分组和新建面板可平滑展开或收起，支持键盘、小屏幕与系统减弱动态效果设置。图文指南增加了建项与导入步骤。
 
 升级前建议在「文件 → 备份项目」保存副本。Windows 安装包未使用代码签名证书。Mac 版适用于 Apple 芯片，采用临时签名，尚未经过 Apple 公证。

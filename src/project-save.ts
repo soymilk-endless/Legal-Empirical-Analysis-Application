@@ -28,20 +28,27 @@ export class ProjectWriter {
   private writing?: Promise<boolean>
   private sync = new Set<string>()
   private stopped = false
+  private scheduled?: ReturnType<typeof setTimeout>
 
   constructor(private callbacks: SaveCallbacks) {}
 
   get dirty() { return !!this.pending || !!this.writing }
   get failed() { return this.stopped }
 
-  submit(project: Project, existing: boolean, sync: boolean) {
+  submit(project: Project, existing: boolean, sync: boolean, coalesceText = false) {
     if (this.pending && this.pending.project.id !== project.id) throw new Error('请先保存当前项目。')
     this.pending = { project, existing: this.pending?.existing ?? existing }
     if (sync && project.dataset) this.sync.add(project.dataset.id)
-    if (!this.stopped) this.start()
+    if (this.stopped) return
+    // A metadata edit should not clone a large worksheet into IndexedDB on
+    // every keystroke. Bound the delay even during continuous typing.
+    if (coalesceText && project.dataset && !this.writing) {
+      this.scheduled ??= setTimeout(() => this.start(), 350)
+    } else this.start()
   }
 
   async flush() {
+    if (this.scheduled !== undefined) this.start()
     while (this.writing) await this.writing
     return !this.pending
   }
@@ -53,12 +60,19 @@ export class ProjectWriter {
 
   discard() {
     if (this.writing) throw new Error('请等待项目保存完成。')
+    this.cancelSchedule()
     this.pending = undefined
     this.stopped = false
     this.sync.clear()
   }
 
+  private cancelSchedule() {
+    clearTimeout(this.scheduled)
+    this.scheduled = undefined
+  }
+
   private start() {
+    this.cancelSchedule()
     if (!this.pending || this.writing) return
     // A microtask combines synchronous changes and ensures writing is set before callbacks run.
     this.writing = Promise.resolve().then(async () => {

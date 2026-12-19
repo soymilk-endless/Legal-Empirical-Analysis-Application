@@ -476,17 +476,19 @@ const styles = '<styleSheet xmlns="' + mainNamespace + '">' +
   '<fill><patternFill patternType="solid"><fgColor rgb="FF176553"/><bgColor indexed="64"/></patternFill></fill></fills>' +
   '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-  '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
+  '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' +
+  '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
 
-function dataXml({ variables, records }: ExportSheet) {
+function dataXml({ variables, records }: ExportSheet, template: boolean) {
   const width = (value: string) => [...value.slice(0, 80)].reduce((sum, char) => sum + (char.charCodeAt(0) < 128 ? 1 : 2), 0)
   const preview = records.slice(0, 100)
   const cols = variables.map((v, i) => {
     const longest = Math.max(width(v.name) + 6, ...preview.map(r => width(String(r.values[v.id] ?? '')) + 2))
     const size = Math.min(54, Math.max(12, longest))
-    return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + size + '" customWidth="1"/>'
+    const format = template && v.type === 'identifier' ? ' style="2"' : ''
+    return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + size + '" customWidth="1"' + format + '/>'
   })
   const layout = '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
     '</sheetView></sheetViews><cols>' + cols.join('') + '</cols>'
@@ -497,6 +499,16 @@ function dataXml({ variables, records }: ExportSheet) {
 
 // Build a fresh workbook from the chosen rows. Never copy source files, macros, hidden sheets or formula references.
 export function workbookFromSheets(sheets: ExportSheet[]) {
+  return encodeWorkbook(sheets, false)
+}
+
+// Templates have a frozen header and a variable dictionary, with no sample
+// records. Store identifiers as text so Excel keeps leading zeros on entry.
+export function workbookTemplate(sheet: Pick<ExportSheet, 'name' | 'variables' | 'unit'>) {
+  return encodeWorkbook([{ name: sheet.name, unit: sheet.unit, variables: sheet.variables, records: [] }], true)
+}
+
+function encodeWorkbook(sheets: ExportSheet[], template: boolean) {
   if (!sheets.length) throw new Error('请至少选择一张工作表。')
   const names = workbookNames(sheets.map(sheet => sheet.name))
   const records = [...names, dictionaryTitle].map((name, i) => ({ name, index: i + 1 }))
@@ -521,11 +533,11 @@ export function workbookFromSheets(sheets: ExportSheet[]) {
   const dictionary: DictionaryRow[] = []
   let size = 0
   for (const [i, sheet] of sheets.entries()) {
-    if (!sheet.variables.length || !sheet.records.length) throw new Error('工作表没有可导出的记录。')
+    if (!sheet.variables.length || !template && !sheet.records.length) throw new Error('工作表没有可导出的记录。')
     for (const [column, variable] of sheet.variables.entries()) {
       dictionary.push({ sheet: names[i], column, variable, unit: sheet.unit, synthetic: sheet.synthetic, scope: sheet.scope })
     }
-    const bytes = strToU8(dataXml(sheet))
+    const bytes = strToU8(dataXml(sheet, template))
     size += bytes.byteLength
     if (size > 160 * 1024 * 1024) throw new Error('工作簿内容超过 160 MB，请分批导出。')
     parts['xl/worksheets/sheet' + (i + 1) + '.xml'] = bytes

@@ -13,6 +13,7 @@ import './guide-reader.css'
 
 const chapters = parseGuide(source)
 const illustrations = import.meta.glob<string>([
+  '../docs/images/project-design.png', '../docs/images/project-import.png',
   '../docs/images/project-directions.png', '../docs/images/report-check.png', '../docs/images/report-shares.png', '../docs/images/empty-data.png',
   '../docs/images/manual-entry.png', '../docs/images/paste-rows.png', '../docs/images/home-list.png',
   '../docs/images/sample-data.png', '../docs/images/sheet-manager.png', '../docs/images/match.png',

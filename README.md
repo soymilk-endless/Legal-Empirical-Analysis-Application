@@ -1,18 +1,30 @@
 # 法学实证分析
 
-在同一个项目里整理裁判文书、筛选样本、核对统计表并导出报告。可选实证分析、法经济学或人工智能研究方向。基础分析、论文设计与报告导出均可离线使用。
+先选择学科、项目大类和细分方向，创建后直接记录研究设计。可按方向建表、下载 Excel 模板、导入已有记录、核对统计结果并导出 Word 或 PDF。基础分析、论文设计与报告导出均可离线使用。
 
-## 下载 v0.1.48
+## 下载 v0.1.49
 
 | 平台 | 下载 | 使用方法 |
 | --- | --- | --- |
-| Windows | [Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.48/Legal-Empirical-Analysis-v0.1.48-windows-x64.exe) | 运行安装程序 |
-| macOS | [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.48/Legal-Empirical-Analysis-v0.1.48-macos-arm64.dmg) | 打开镜像，将应用拖入「应用程序」 |
-| 浏览器 | [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.48/Legal-Empirical-Analysis.html) | 下载文件后用新版 Chrome 或 Edge 打开 |
+| Windows | [Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.49/Legal-Empirical-Analysis-v0.1.49-windows-x64.exe) | 运行安装程序 |
+| macOS | [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.49/Legal-Empirical-Analysis-v0.1.49-macos-arm64.dmg) | 打开镜像，将应用拖入「应用程序」 |
+| 浏览器 | [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.49/Legal-Empirical-Analysis.html) | 下载文件后用新版 Chrome 或 Edge 打开 |
 
 [最新发行版](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/latest) · [全部版本](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases) · [图文指南](docs/使用指南.md)
 
 Windows 安装包未使用代码签名证书。Mac 版采用临时签名，尚未经过 Apple 公证。请从本仓库下载，并在安装前核对发行页显示的 SHA-256 摘要。
+
+## 从研究问题开始
+
+1. 在首页选择法学、经济学、社会学、公共管理或计算机科学，再选择项目大类和细分方向。25 个方向各有对应的研究步骤和字段。选好方向后填写名称，即可创建。
+2. 在「项目概览」中填写研究问题和笔记。法学的人工智能项目会直接打开所选的论文设计页。已有表格时，可在命名时展开「同时导入数据」。
+3. 在「分析结构」中核对观察单位，按结构建表或下载空白 Excel 模板。导入数据后再选择分析方法，核对样本和变量。
+
+![选择学科和查找项目](docs/images/home-list.png)
+
+![刑法研究的设计步骤和变量](docs/images/project-design.png)
+
+旧项目仍能打开。进入「编辑项目资料」即可补选分类或更换研究方向。切换方向后，原有笔记可在切回时继续编辑。按 `⌘ K` 或 `Ctrl K` 可查找项目和功能。
 
 ## 从模拟案件开始
 

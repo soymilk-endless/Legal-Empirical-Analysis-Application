@@ -1,36 +1,31 @@
-import { ChartNoAxesCombined, CircleCheck, FlaskConical, Scale } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from './interface-language'
-import { projectDirections, type ProjectDirection } from './project-direction'
+import { categoriesFor, disciplineKeys, disciplines, profileOf, topicsFor } from './project-profile'
 
-const icons = { empirical: ChartNoAxesCombined, economics: Scale, ai: FlaskConical }
-const captions = {
-  empirical: '从数据和样本开始',
-  economics: '分析制度、激励与成本',
-  ai: '从论文设计开始',
-}
-
-export function DirectionPicker({ value, change, compact, disabled }: {
-  value: ProjectDirection; change: (direction: ProjectDirection) => void; compact?: boolean; disabled?: boolean
+// Compact cascading fields are also used when moving prepared material into
+// a project. Never silently choose a new specialty when an ancestor changes.
+export function ProfileFields({ value, change, disabled, optional }: {
+  value: string; change: (profile: string, incomplete: boolean) => void; disabled?: boolean; optional?: boolean
 }) {
   const t = useTranslation()
-  const choices = Object.keys(projectDirections) as ProjectDirection[]
-  if (compact) return <label>{t('研究方向')}<select value={value} disabled={disabled}
-    onChange={e => change(e.target.value as ProjectDirection)}>
-    {choices.map(id => <option value={id} key={id}>{t(projectDirections[id])}</option>)}
-  </select></label>
-  return <fieldset className="direction-picker" disabled={disabled}>
-    <legend>{t('研究方向')}</legend>
-    <div>{choices.map(id => {
-      const Icon = icons[id]
-      return <label key={id}>
-        <input name="direction" type="radio" value={id} checked={value === id}
-          aria-label={t(projectDirections[id])} onChange={() => change(id)} />
-        <span>
-          <Icon size={20} aria-hidden="true" />
-          <span><strong>{t(projectDirections[id])}</strong><small>{t(captions[id])}</small></span>
-          {value === id && <CircleCheck className="direction-check" size={16} aria-hidden="true" />}
-        </span>
-      </label>
-    })}</div>
-  </fieldset>
+  const initial = profileOf(value)
+  const [subject, setSubject] = useState<string>(initial?.discipline ?? '')
+  const [category, setCategory] = useState(initial?.category ?? '')
+  return <div className="profile-fields">
+    <label>{t('学科')}<select aria-label={t('学科')} required={!optional} disabled={disabled} value={subject}
+      onChange={event => { setSubject(event.target.value); setCategory(''); change('', !!event.target.value) }}>
+      <option value="" disabled={!optional}>{t(optional ? '保留原研究方向' : '选择学科')}</option>
+      {disciplineKeys.map(key => <option key={key} value={key}>{t(disciplines[key])}</option>)}
+    </select></label>
+    <label>{t('项目大类')}<select aria-label={t('项目大类')} disabled={disabled || !subject} required={!!subject} value={category}
+      onChange={event => { setCategory(event.target.value); change('', true) }}>
+      <option value="" disabled>{t('选择项目大类')}</option>
+      {categoriesFor(subject).map(key => <option key={key} value={key}>{t(key)}</option>)}
+    </select></label>
+    <label>{t('细分方向')}<select aria-label={t('细分方向')} disabled={disabled || !category} required={!!category} value={value}
+      onChange={event => change(event.target.value, false)}>
+      <option value="" disabled>{t('选择细分方向')}</option>
+      {topicsFor(subject, category).map(item => <option key={item.id} value={item.id}>{t(item.title)}</option>)}
+    </select></label>
+  </div>
 }

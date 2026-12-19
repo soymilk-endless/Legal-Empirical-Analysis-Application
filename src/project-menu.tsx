@@ -4,7 +4,7 @@ import { TechnicalText } from './technical-text'
 import { useEffect, useRef, useState } from 'react'
 
 type MenuLabel = { label: string; divider?: boolean }
-type MenuAction = MenuLabel & ({ action?: () => void; disabled?: boolean } | { href: string })
+type MenuAction = MenuLabel & ({ action?: () => void; disabled?: boolean } | { href: string; download?: string })
 type ProjectMenuItem = MenuAction | (MenuLabel & { items: MenuAction[] })
 export type ProjectMenuGroup = { name: string; items: ProjectMenuItem[] }
 
@@ -62,7 +62,7 @@ export function ProjectMenu({ groups }: { groups: ProjectMenuGroup[] }) {
 
   function renderAction(item: MenuAction) {
     const label = <span className="project-menu-label"><TechnicalText text={t(item.label)} passive /></span>
-    return 'href' in item ? <a href={item.href} download onClick={close}>{label}</a> :
+    return 'href' in item ? <a href={item.href} download={item.download ?? true} onClick={close}>{label}</a> :
       <button type="button" disabled={!item.action || item.disabled} onClick={() => {
         close()
         item.action?.()

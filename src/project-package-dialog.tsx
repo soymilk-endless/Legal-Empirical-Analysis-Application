@@ -5,12 +5,14 @@ import { useTranslation } from './interface-language'
 import { inspectPackage, packageCopy, packProject, projectExtension, type PackageInfo } from './project-package'
 import { dateTime, type Project } from './research'
 import { getSourceSnapshot, projectBackupIds, projectSummary, saveProject } from './storage'
+import { profilePath } from './project-profile'
 import { errorMessage, Modal } from './ui'
 
 function PackageSummary({ project }: { project: Project }) {
   const t = useTranslation()
   const counts = projectSummary(project)
   return <div><h3>{project.name}</h3>
+    {project.profile && <p>{profilePath(project.profile, t)}</p>}
     <p className="muted">{t('{count} 张表', { count: counts.worksheetCount || 0 })} · {t('{records} 条记录 · {results} 项结果',
       { records: counts.recordCount ?? 0, results: counts.resultCount })}</p></div>
 }
@@ -54,7 +56,7 @@ export default function ProjectPackageDialog({ project, file, close, restored }:
       <div className="dialog-body form-stack">
         {project ? <>
           <PackageSummary project={project} />
-          <p>{t('备份当前窗口的工作表、变量字典、筛选规则、绘图设置、项目说明与分析结果。研究记录、模型配置和 AI 对话单独管理。')}</p>
+          <p>{t('项目包保存分类、各方向的设计笔记、项目说明、工作表、变量字典、筛选规则、绘图设置和结果。论文版本、模型配置和 AI 对话单独管理。')}</p>
           {count > 0 && <label className="checkbox"><input disabled={busy} type="checkbox" checked={includeFiles}
             onChange={e => { setIncludeFiles(e.target.checked); setError('') }} />{t('包含导入原文件')} · {count}</label>}
           {count > 0 && !includeFiles && <small>{t('恢复后可继续分析和下载数据。原文件、Excel 样式与绑定不会保留。')}</small>}

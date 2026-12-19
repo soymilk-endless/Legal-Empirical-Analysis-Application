@@ -30,8 +30,8 @@ async function hashes(bytes: ArrayBuffer) {
 
 export async function packProject(input: Project, includeFiles: boolean, read: (id: string) => Promise<SourceSnapshot | undefined>) {
   // Only include the analysis project. Preferences, agents, and study records have separate lifecycles.
-  const { id, name, direction, question, description, dataset, rules, otherWorksheets, worksheetIndex, results } = input
-  const project = checkedProject({ id, name, direction, question, description, dataset, rules, otherWorksheets, worksheetIndex, results }, id, true)
+  const { id, name, direction, profile, designNotes, question, description, dataset, rules, otherWorksheets, worksheetIndex, results } = input
+  const project = checkedProject({ id, name, direction, profile, designNotes, question, description, dataset, rules, otherWorksheets, worksheetIndex, results }, id, true)
   const data = encoder.encode(JSON.stringify(project)).buffer
   if (data.byteLength > projectLimit) throw new Error('项目正文超出 128 MB，请先精简工作表或结果。')
   const content = [data]

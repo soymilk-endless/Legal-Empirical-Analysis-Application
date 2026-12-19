@@ -21,7 +21,7 @@ export type FilePreview = DataFile & {
   workbook?: ReturnType<typeof inspectWorkbook>
 }
 
-const templateName = '裁判文书导入模板.xlsx'
+export const templateName = '裁判文书导入模板.xlsx'
 const maxFileBytes = 15 * 1024 * 1024
 const fileReadTimeout = 12_000
 export const caseTemplateUrl = embeddedFiles?.['templates/' + templateName] ?? `${import.meta.env.BASE_URL}templates/${encodeURIComponent(templateName)}`

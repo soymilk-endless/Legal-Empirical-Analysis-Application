@@ -1,10 +1,10 @@
-import { DirectionPicker } from './direction-picker'
-import type { ProjectDirection } from './project-direction'
+import { downloadProjectTemplate } from './project-template'
+import { profileOf, profilePath } from './project-profile'
 import { useTranslation } from './interface-language'
 import { TechnicalText } from './technical-text'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, ChevronRight, FileStack, Download, FileCheck2, FileSpreadsheet, Plus, Search, Table2, Trash2, Upload } from 'lucide-react'
-import { caseTemplateUrl, dataFileAccept, dataFileExtension, dataFormats, downloadCsv, importDataset, importWithTypes, previewDataFile, readCaseTemplate, readFile } from './files'
+import { templateName, caseTemplateUrl, dataFileAccept, dataFileExtension, dataFormats, downloadCsv, importDataset, importWithTypes, previewDataFile, readCaseTemplate, readFile } from './files'
 import type { DataFormat, FilePreview, ImportTypes } from './files'
 import { categories, cellIssue, datasetIssues, dateTime, displayValue, numberText, worksheetSource } from './research'
 import type { Dataset, Variable } from './research'
@@ -17,19 +17,18 @@ import { WorksheetGrid } from './worksheet-grid'
 import type { SheetActions, WorksheetCommand } from './worksheet-grid'
 import type { WorksheetChange, WorksheetEdit } from './workbook-sync'
 
-export function ImportDialog({ close, commit, replacing, fromTemplate = false, initialPreview, projectName, changeProjectName, format }: {
+export function ImportDialog({ close, commit, replacing, fromTemplate = false, initialPreview, projectName, changeProjectName, format, profile }: {
   close: () => void
-  commit: (dataset: Dataset, source: SourceSnapshot, connection?: WorkbookConnection, replace?: boolean, direction?: ProjectDirection) => Promise<void>
+  commit: (dataset: Dataset, source: SourceSnapshot, connection?: WorkbookConnection, replace?: boolean) => Promise<void>
   replacing?: boolean; fromTemplate?: boolean; initialPreview?: Promise<FilePreview>
-  projectName?: string; changeProjectName?: (name: string) => void; format?: DataFormat
+  projectName?: string; changeProjectName?: (name: string) => void; format?: DataFormat; profile?: string
 }) {
   const t = useTranslation()
-  const [direction, setDirection] = useState<ProjectDirection>('empirical')
   const [file, setFile] = useState<FilePreview>()
   const [connection, setConnection] = useState<WorkbookConnection>()
   const [replace, setReplace] = useState(false)
   const [unitOverride, setUnit] = useState<string>()
-  const unit = unitOverride ?? file?.workbook?.unit ?? (fromTemplate ? '文书' : '案件')
+  const unit = unitOverride ?? file?.workbook?.unit ?? (fromTemplate ? '文书' : t(profileOf(profile)?.unit ?? '案件'))
   const [header, setHeader] = useState(0)
   const [overrides, setOverrides] = useState<ImportTypes>({})
   const parsed = useMemo(() => {
@@ -97,7 +96,7 @@ export function ImportDialog({ close, commit, replacing, fromTemplate = false, i
     setError('')
     try {
       const data = { ...prepared, unit: unit.trim() }
-      await commit(data, { id: data.id, original: file.original }, connection, replace, direction)
+      await commit(data, { id: data.id, original: file.original }, connection, replace)
     } catch (problem) {
       setError(errorMessage(problem))
     } finally {
@@ -124,7 +123,7 @@ export function ImportDialog({ close, commit, replacing, fromTemplate = false, i
         </select></label>}
         {changeProjectName && <label>{t('项目名称')}<input value={projectName} maxLength={80} required disabled={busy}
           onChange={event => changeProjectName(event.target.value)} /></label>}
-        {changeProjectName && <DirectionPicker compact disabled={busy} value={direction} change={setDirection} />}
+        {changeProjectName && profile && <strong className="import-profile">{profilePath(profile, t)}</strong>}
         </div>
         {replace && <p className="notice" role="alert">{t('当前表的数据、变量、筛选规则和导入备份将被移除。历史分析结果会保留。')}</p>}
         <div className="import-file">
@@ -217,8 +216,8 @@ function ImportPreview({ file, data, header, start, end, change }: {
   </div>
 }
 
-export function DataPage({ data, tools, openImport, openTemplate, openDocuments, edit, workbookStatus, defaultLabels, worksheetCommand }: {
-  data: Dataset | null; tools: SheetActions; openImport: (file?: File) => void; openTemplate: () => void; openDocuments: () => void
+export function DataPage({ data, profile, tools, openImport, openTemplate, openDocuments, edit, workbookStatus, defaultLabels, worksheetCommand }: {
+  profile?: string; data: Dataset | null; tools: SheetActions; openImport: (file?: File) => void; openTemplate: () => void; openDocuments: () => void
   edit: (changes: WorksheetEdit[], restore?: boolean) => WorksheetChange; workbookStatus: string; defaultLabels: boolean
   worksheetCommand?: WorksheetCommand
 }) {
@@ -255,13 +254,17 @@ export function DataPage({ data, tools, openImport, openTemplate, openDocuments,
       <ProjectDrop openImport={() => openImport()} useFile={openImport} />
       <div className="panel home-quick">
         <button type="button" onClick={tools.create}><Plus size={18} />{t('手工建表')}<ChevronRight size={15} /></button>
+        {profile ? <button type="button" onClick={() => downloadProjectTemplate(profile, t)}>
+          <FileSpreadsheet size={18} />{t('下载 Excel 模板')}<Download size={15} /></button> : <>
         <button type="button" onClick={openTemplate}><FileSpreadsheet size={18} />{t('导入 Excel 模板')}<ChevronRight size={15} /></button>
-        <a href={caseTemplateUrl} download><FileSpreadsheet size={18} />{t('下载 Excel 模板')}<Download size={15} /></a>
+        <a href={caseTemplateUrl} download={templateName}><FileSpreadsheet size={18} />{t('下载 Excel 模板')}<Download size={15} /></a>
+        </>}
       </div>
     </div>
     <div className="data-start-note">
       <FileStack size={20} aria-hidden="true" />
-      <span>{t('只有裁判文书？可先提取字段，复核后将记录添加到这个项目。')}</span>
+      <span>{t(profile && profileOf(profile)?.discipline !== 'law' ? '在数据预处理中可一次选择多张工作表，逐表核对后加入项目。'
+        : '只有裁判文书？可先提取字段，复核后将记录添加到这个项目。')}</span>
       <button type="button" className="text-button" onClick={openDocuments}>{t('数据预处理')} <ArrowRight size={15} /></button>
     </div>
   </div>

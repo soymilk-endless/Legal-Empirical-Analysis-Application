@@ -6,6 +6,7 @@ import type { PredictConfig } from './prediction'
 import type { SearchConfig } from './retrieval'
 import type { ContractTerms } from './contract'
 import type { Labels } from './annotation'
+import type { Track } from './topics'
 import type { Paper } from './protocol'
 
 export const benchNames = {
@@ -27,7 +28,7 @@ export type Study = {
   | { kind: 'contract'; terms: ContractTerms; draft: string; author: string; alternative: string; task: string; checks: ClauseCheck[] }
   | { kind: 'design'; paper: Paper; document: string }
 )
-export type EntryInfo = { id: string; projectId?: string; kind: Bench; title: string; summary: string; createdAt: string }
+export type EntryInfo = { id: string; projectId?: string; kind: Bench; track?: Track; title: string; summary: string; createdAt: string }
 export type Entry = Study & EntryInfo
 export type ClauseCheck = { name: string; a: '' | 'pass' | 'fail'; b: '' | 'pass' | 'fail'; note: string }
 
@@ -44,7 +45,8 @@ export async function saveStudy(study: Study, projectId: string) {
     throw new Error('记录与当前项目不匹配，请重新打开工作台。')
   }
   const { kind, title, summary } = study
-  const item: EntryInfo = { id: makeId(), projectId, kind, title, summary, createdAt: new Date().toISOString() }
+  const item: EntryInfo = { id: makeId(), projectId, kind, title, summary, createdAt: new Date().toISOString(),
+    ...(study.kind === 'design' && { track: study.paper.plan.track }) }
   await localTransaction(await notebook(), 'studies', 'readwrite', (store, tx) => {
     tx.objectStore('index').add(item)
     return store.add({ ...study, ...item })
@@ -57,11 +59,12 @@ export async function listStudies(projectId?: string) {
   return items.filter(item => !projectId || item.projectId === projectId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
-export async function latestPaper(projectId: string): Promise<Paper | undefined> {
-  const latest = (await listStudies(projectId)).find(item => item.kind === 'design')
-  if (!latest) return
-  const record = await readStudy(latest.id)
-  if (record.kind === 'design' && record.projectId === projectId) return record.paper
+export async function latestPaper(projectId: string, track?: Track): Promise<Paper | undefined> {
+  for (const item of await listStudies(projectId)) {
+    if (item.kind !== 'design' || track && item.track && item.track !== track) continue
+    const record = await readStudy(item.id)
+    if (record.kind === 'design' && record.projectId === projectId && (!track || record.paper.plan.track === track)) return record.paper
+  }
 }
 
 export async function readStudy(id: string) {

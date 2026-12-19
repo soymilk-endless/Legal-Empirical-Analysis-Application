@@ -1,3 +1,4 @@
+import { validClassification } from './project-profile'
 import { isDirection, type ProjectDirection } from './project-direction'
 import { checkedProject } from './project-check'
 import { LocalDatabaseUnavailable, localDatabase, localTransaction } from './local-database'
@@ -35,6 +36,7 @@ async function snapshotDatabase() {
 export type SourceSnapshot = { id: string; original: ArrayBuffer; digest?: string }
 export type ProjectSummary = {
   direction?: ProjectDirection
+  profile?: string
   id: string; name: string; recordCount: number | null; resultCount: number
   saveVersion?: string; updatedAt?: string; worksheetCount?: number
 }
@@ -42,7 +44,8 @@ const summaryPrefix = 'legal-empirical-project-summary:'
 
 export function projectSummary(project: Project): ProjectSummary {
   const sheets = projectWorksheets(project)
-  return { id: project.id, name: project.name, ...(project.direction && { direction: project.direction }), recordCount: sheets.length ? sheets.reduce((total, sheet) => total + sheet.dataset.records.length, 0) : null,
+  return { id: project.id, name: project.name, ...(project.direction && { direction: project.direction }),
+    ...(project.profile && { profile: project.profile }), recordCount: sheets.length ? sheets.reduce((total, sheet) => total + sheet.dataset.records.length, 0) : null,
     resultCount: project.results.length, worksheetCount: sheets.length, saveVersion: project.saveVersion, updatedAt: project.updatedAt }
 }
 
@@ -51,7 +54,7 @@ function parseSummary(key: string, value: string | null): ProjectSummary | undef
     if (!value) return
     const summary = JSON.parse(value) as ProjectSummary | null
     if (typeof summary?.id === 'string' && key === summaryPrefix + summary.id && typeof summary.name === 'string' &&
-      (summary.direction === undefined || isDirection(summary.direction)) &&
+      (summary.direction === undefined || isDirection(summary.direction)) && validClassification(summary) &&
       (summary.recordCount === null || Number.isSafeInteger(summary.recordCount) && summary.recordCount >= 0) &&
       Number.isSafeInteger(summary.resultCount) && summary.resultCount >= 0 &&
       (summary.worksheetCount === undefined || Number.isSafeInteger(summary.worksheetCount) && summary.worksheetCount >= 0) &&
