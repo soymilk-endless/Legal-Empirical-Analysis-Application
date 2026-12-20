@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react'
-import { ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Download, FilePenLine, Table2, Upload } from 'lucide-react'
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, FilePenLine, Table2, Upload } from 'lucide-react'
 import { downloadProjectTemplate } from './project-template'
 import { useTranslation } from './interface-language'
-import { type Advice, profileOf, suggestedSettings } from './project-profile'
+import { ProjectColumns, type SheetContext } from './project-columns'
+import { type Advice, profileOf } from './project-profile'
 import { methodName, type Project, type Settings } from './research'
 import { variableTypes } from './variable-dictionary'
 
 export type AnalysisLink = (method: Settings['method'], advice?: Advice) => void
 
-export function DesignWorkspace({ project, save, model, createSheet, importData, research, report }: {
-  project: Project; save: (next: Project) => void; model: AnalysisLink; createSheet: () => void
+export function DesignWorkspace({ project, save, sheet, model, createSheet, importData, research, report }: {
+  project: Project; save: (next: Project, typing?: boolean) => void; sheet: SheetContext; model: AnalysisLink; createSheet: () => void
   importData: () => void; research: () => void; report: () => void
 }) {
   const t = useTranslation()
@@ -22,10 +23,10 @@ export function DesignWorkspace({ project, save, model, createSheet, importData,
   const data = project.dataset
 
   function change(value: string) {
-    if (!step) save({ ...project, question: value })
+    if (!step) save({ ...project, question: value }, true)
     else {
       const updated = notes.map((note, i) => i === step - 1 ? value : note)
-      save({ ...project, designNotes: { ...project.designNotes, [topic.id]: updated } })
+      save({ ...project, designNotes: { ...project.designNotes, [topic.id]: updated } }, true)
     }
   }
   function show(index: number) {
@@ -68,24 +69,18 @@ export function DesignWorkspace({ project, save, model, createSheet, importData,
     </section>
     <section className="panel design-template">
       <div className="panel-header"><h2><Table2 size={17} />{t('分析结构')}</h2>
-        <span>{t('观察单位')} · {t(topic.unit)}</span>
+        <span>{t('观察单位')} · {data?.unit || t(topic.unit)}</span>
       </div>
       <div className="panel-body">
-        <ul className="design-fields">{topic.fields.map(f => <li key={f.name} title={t(variableTypes[f.type])}>
-          <span aria-hidden="true">{f.type === 'number' ? '#' : f.type === 'identifier' ? 'ID' : '≡'}</span>{t(f.name)}
-        </li>)}</ul>
-        {topic.track ? <button type="button" className="button primary" onClick={research}>{t(topic.title)}<ArrowRight size={15} /></button> :
-          <div className="design-methods">
-            {topic.analyses.map(advice => {
-              const [method, ...names] = advice
-              const matched = data && suggestedSettings(data, advice, t)
-              return data ? <button key={method} type="button" onClick={() => model(method, advice)}>
-                <span><strong>{t(methodName(method))}</strong>
-                  <small>{matched ? names.map(name => t(name)).join(' · ') : t('打开后核对变量')}</small>
-                </span><ArrowUpRight size={15} />
-              </button> : <span key={method}>{t(methodName(method))}</span>
-            })}
-          </div>}
+        {data && !topic.track ? <ProjectColumns key={data.id} project={project} topic={topic} model={model}
+          save={save} sheet={sheet} /> : <>
+          <ul className="design-fields">{topic.fields.map(f => <li key={f.name} title={t(variableTypes[f.type])}>
+            <span aria-hidden="true">{f.type === 'number' ? '#' : f.type === 'identifier' ? 'ID' : '≡'}</span>{t(f.name)}
+          </li>)}</ul>
+          {topic.track ? <button type="button" className="button primary" onClick={research}>{t(topic.title)}<ArrowRight size={15} /></button> :
+            <div className="design-methods">{topic.analyses.map(([method]) =>
+              <span key={method}>{t(methodName(method))}</span>)}</div>}
+        </>}
         <div className="actions wrap">
           <button className={data || topic.track ? 'button secondary' : 'button primary'} onClick={createSheet}>
             <Table2 size={15} />{t('按此结构建表')}</button>

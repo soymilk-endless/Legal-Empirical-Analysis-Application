@@ -1,4 +1,4 @@
-import { validClassification } from './project-profile'
+import { validClassification, validColumnChoices } from './project-profile'
 import { isDirection } from './project-direction'
 import { validChart } from './chart-view'
 import { methods } from './analysis-methods'
@@ -24,6 +24,7 @@ function checkSheet(data: Dataset, deep: boolean) {
   if (!data.variables.every(v => text(v.name) && text(v.sourceName) && list(v.missing) &&
     ['number', 'identifier', 'category'].includes(v.type) && Array.isArray(v.codes) &&
     v.codes.every(c => c && text(c.value) && text(c.label)))) return false
+  if (!validColumnChoices(data)) return false
   if (data.chartViews !== undefined) {
     const fields = new Set(data.variables.map(v => v.id))
     if (!Array.isArray(data.chartViews) || !distinct(data.chartViews) ||

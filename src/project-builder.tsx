@@ -1,31 +1,37 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Download, FilePlus2, Plus, Upload } from 'lucide-react'
 import { DisciplineArt } from './discipline-art'
 import { downloadProjectTemplate } from './project-template'
 import { useTranslation } from './interface-language'
+import { Modal } from './ui'
 import { ProjectDrop } from './project-drop'
 import { categoriesFor, disciplineKeys, disciplines, profileOf, topicsFor, type Discipline } from './project-profile'
 
 export type ProjectStart = { withFile: boolean }
+// Only keep the path and name while switching views in this window. Never
+// retain a file handle or persist an uncreated project to user storage.
+export type ProjectDraft = { step: number; subject?: Discipline; category: string; profile: string; name: string }
+const blank: ProjectDraft = { step: 0, category: '', profile: '', name: '' }
 export type ProjectBuilderProps = {
+  draft?: ProjectDraft
+  changeDraft: (next?: ProjectDraft) => void
   request?: ProjectStart
   editing: (active: boolean) => void
   create: (name: string, profile: string) => void
   useFile: (file: File, name: string, profile: string) => void
 }
 
-export function ProjectBuilder({ request, editing, create, useFile }: ProjectBuilderProps) {
+export function ProjectBuilder({ request, draft = blank, changeDraft, editing, create, useFile }: ProjectBuilderProps) {
   const t = useTranslation()
   const [expanded, setExpanded] = useState(true)
-  const [step, setStep] = useState(0)
-  const [subject, setSubject] = useState<Discipline>()
-  const [category, setCategory] = useState('')
-  const [profile, setProfile] = useState('')
-  const [name, setName] = useState('')
+  const { step, subject, category, profile, name } = draft
+  const [discard, setDiscard] = useState(false)
   const [withFile, setWithFile] = useState(false)
   const [focus, setFocus] = useState(0)
   const builder = useRef<HTMLElement>(null)
   const options = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const previousHeight = useRef<number | null>(null)
   const title = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
@@ -49,8 +55,34 @@ export function ProjectBuilder({ request, editing, create, useFile }: ProjectBui
     }
   }, [focus, expanded])
 
-  function goTo(index: number) {
-    setStep(index)
+  // Measure just before switching paths. Each transition starts from the
+  // currently displayed height, including when a previous one is interrupted.
+  function rememberHeight() {
+    previousHeight.current = content.current?.getBoundingClientRect().height ?? null
+  }
+  useLayoutEffect(() => {
+    const el = content.current
+    const from = previousHeight.current
+    previousHeight.current = null
+    if (!el || !expanded || from === null || !el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = el.getBoundingClientRect().height
+    if (Math.abs(to - from) < 1) return
+    const animation = el.animate([{ height: from + 'px' }, { height: to + 'px' }],
+      { duration: 220, easing: 'cubic-bezier(.22,.72,.22,1)' })
+    return () => animation.cancel()
+  }, [expanded, step, profile, subject, category])
+
+  function resetDraft() {
+    rememberHeight()
+    setDiscard(false)
+    changeDraft()
+    setWithFile(false)
+    setFocus(value => value + 1)
+    editing(false)
+  }
+  function goTo(index: number, patch?: Partial<ProjectDraft>) {
+    rememberHeight()
+    changeDraft({ ...draft, ...patch, step: index })
     setFocus(value => value + 1)
     editing(true)
   }
@@ -60,23 +92,20 @@ export function ProjectBuilder({ request, editing, create, useFile }: ProjectBui
     editing(!!subject || !!name || !expanded)
   }
   function chooseSubject(next: Discipline) {
-    if (next !== subject) { setCategory(''); setProfile('') }
-    setSubject(next)
-    goTo(1)
+    goTo(1, next === subject ? undefined : { subject: next, category: '', profile: '' })
   }
   function chooseCategory(next: string) {
-    if (next !== category) setProfile('')
-    setCategory(next)
-    goTo(2)
+    goTo(2, next === category ? undefined : { category: next, profile: '' })
   }
   function chooseProfile(next: string, keyboard: boolean) {
-    setProfile(next)
+    if (next !== profile) rememberHeight()
+    changeDraft({ ...draft, profile: next })
     if (keyboard) requestAnimationFrame(() => input.current?.focus())
   }
 
   return <section className="panel project-builder" ref={builder} aria-label={t('新建项目')}
     onKeyDown={event => {
-      if (event.key !== 'Escape' || event.nativeEvent.isComposing || !expanded) return
+      if (discard || event.key !== 'Escape' || event.nativeEvent.isComposing || !expanded) return
       event.stopPropagation()
       if (step > 0) goTo(step - 1)
       else toggle()
@@ -93,17 +122,40 @@ export function ProjectBuilder({ request, editing, create, useFile }: ProjectBui
           </button>
         </li>)}
       </ol>}
-      {expanded && step > 0 && <button type="button" className="text-button builder-back" onClick={() => goTo(step - 1)}>
-        <ArrowLeft size={15} />{t('上一步')}</button>}
+      {expanded && subject && <div className="builder-back">
+        {step > 0 && <button type="button" className="text-button" onClick={() => goTo(step - 1)}>
+          <ArrowLeft size={15} />{t('上一步')}</button>}
+        <button type="button" className="text-button" onClick={() => name.trim() ? setDiscard(true) : resetDraft()}>
+          {t('重置选择')}</button>
+      </div>}
     </div>
+    {discard && <Modal title={t('重置选择')} close={() => setDiscard(false)}>
+      <div className="dialog-body">{t('清除本次选择和已填写的项目名称？')}</div>
+      <div className="dialog-actions">
+        <button type="button" className="button secondary" onClick={() => setDiscard(false)}>{t('取消')}</button>
+        <button type="button" className="button primary" onClick={resetDraft}>{t('确认重置')}</button>
+      </div>
+    </Modal>}
     <div id={id} className="unfold" data-open={expanded} inert={!expanded}>
-      <div><div className="builder-content" key={step}>
+      <div ref={content}><div className="builder-content" key={step}>
         <div className="subject-choices" ref={options} data-step={step} data-subject={subject} role="group" aria-label={t(stage[step])}
           onKeyDown={event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
             const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
             const index = buttons.indexOf(event.target as HTMLButtonElement)
+            if (index < 0) return
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+              const current = buttons[index]
+              const offset = event.key === 'ArrowUp' ? -1 : 1
+              const nearby = buttons.filter(b => (b.offsetTop - current.offsetTop) * offset > 0)
+              if (!nearby.length) return
+              event.preventDefault()
+              const row = offset < 0 ? nearby.at(-1)! : nearby[0]
+              const sameColumn = nearby.find(b => b.offsetTop === row.offsetTop && b.offsetLeft === current.offsetLeft)
+              ;(sameColumn ?? row).focus()
+              return
+            }
+            event.preventDefault()
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
               (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
             buttons[next]?.focus()
@@ -130,7 +182,7 @@ export function ProjectBuilder({ request, editing, create, useFile }: ProjectBui
             {selected.outline.map((part, index) => <span key={part}>{index !== 0 && <ArrowRight size={15} />}{t(part)}</span>)}
           </div>
           <div className="create-row">
-            <label>{t('项目名称')}<input ref={input} required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
+            <label>{t('项目名称')}<input ref={input} required maxLength={80} value={name} onChange={e => changeDraft({ ...draft, name: e.target.value })} /></label>
             <button className="button primary" disabled={!name.trim()}><Plus size={16} />{t('创建项目')}</button>
             <button type="button" className="button secondary" aria-controls={id + '-file'} aria-expanded={withFile}
               onClick={() => setWithFile(!withFile)}><Upload size={15} />{t('同时导入数据')}<ChevronDown size={14} /></button>

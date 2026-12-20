@@ -45,7 +45,14 @@ export function changeStructure(data: Dataset, change: EntryChange, reverse = fa
       delete values[field.id]
       return { ...row, values }
     })
-    return { ...data, revision, variables: data.variables.slice(0, -1), records }
+    // An undone column may be assigned in more than one discipline. Leave
+    // those fields empty, even if another variable happens to share a label.
+    const next = { ...data, revision, variables: data.variables.slice(0, -1), records }
+    if (data.profileColumns) {
+      next.profileColumns = Object.fromEntries(Object.entries(data.profileColumns).map(([topic, mapping]) =>
+        [topic, Object.fromEntries(Object.entries(mapping).map(([key, id]) => [key, id === field.id ? null : id]))]))
+    }
+    return next
   }
   checkTableDimensions(length, width + 1)
   if (data.variables.some(v => v.id === field.id || v.name === field.name)) throw mismatch()

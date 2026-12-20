@@ -1,4 +1,4 @@
-import type { DesignNotes } from './project-profile'
+import type { DesignNotes, ProfileColumns } from './project-profile'
 import type { ProjectDirection } from './project-direction'
 import { measure } from './cell-number'
 import type { ChartView } from './chart-view'
@@ -32,6 +32,9 @@ export type Dataset = {
   derivations?: Derivation[]
   joins?: JoinLog[]
   chartViews?: ChartView[]
+  // Column identifiers are worksheet-local. The same profile can use different
+  // columns on other sheets and copied sheets keep independent mappings.
+  profileColumns?: ProfileColumns
   legacyExcelEdits?: Record<string, { before: Cell; value: Cell }>
   revision?: number
 }
@@ -110,8 +113,12 @@ export const isMissing = (value: Cell, variable: Variable) =>
   value == null || String(value).trim() === '' || variable.missing.includes(String(value))
 export const validValue = (value: Cell, variable: Variable) =>
   !isMissing(value, variable) && (variable.type !== 'number' || Number.isFinite(measure(value)))
+const completeRow = (row: RecordRow, variables: Variable[]) =>
+  variables.every(variable => validValue(row.values[variable.id] ?? null, variable))
 export const completeCases = (rows: RecordRow[], variables: Variable[]) =>
-  rows.filter(row => variables.every(variable => validValue(row.values[variable.id] ?? null, variable)))
+  rows.filter(row => completeRow(row, variables))
+export const completeCaseCount = (rows: RecordRow[], variables: Variable[]) =>
+  rows.reduce((n, row) => n + Number(completeRow(row, variables)), 0)
 export const displayValue = (value: Cell, variable: Variable) =>
   isMissing(value, variable) ? '—' : variable.codes.find(code => code.value === String(value))?.label || String(value)
 

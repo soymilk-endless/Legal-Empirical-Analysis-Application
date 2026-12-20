@@ -56,7 +56,7 @@ export default function ProjectPackageDialog({ project, file, close, restored }:
       <div className="dialog-body form-stack">
         {project ? <>
           <PackageSummary project={project} />
-          <p>{t('项目包保存分类、各方向的设计笔记、项目说明、工作表、变量字典、筛选规则、绘图设置和结果。论文版本、模型配置和 AI 对话单独管理。')}</p>
+          <p>{t('项目包保存分类、各方向的设计笔记、项目说明、工作表、字段对应关系、变量字典、筛选规则、绘图设置和结果。论文版本、模型配置和 AI 对话单独管理。')}</p>
           {count > 0 && <label className="checkbox"><input disabled={busy} type="checkbox" checked={includeFiles}
             onChange={e => { setIncludeFiles(e.target.checked); setError('') }} />{t('包含导入原文件')} · {count}</label>}
           {count > 0 && !includeFiles && <small>{t('恢复后可继续分析和下载数据。原文件、Excel 样式与绑定不会保留。')}</small>}

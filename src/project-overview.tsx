@@ -44,18 +44,20 @@ function ProjectDetails({ project, close, save }: { project: Project; close: () 
   </Modal>
 }
 
-export default function Overview({ project, save, navigate, openResult, selectSheet, createSheet, manage, research, report, model, compute, importData }: {
+export default function Overview({ project, save, navigate, openResult, selectSheet, activateSheet, createSheet, manage, research, report, model, compute, importData }: {
   report: () => void; model: AnalysisLink; compute: () => void; importData: () => void
   project: Project; save: (next: Project, typing?: boolean) => void; navigate: (page: 'data' | 'analysis' | 'sample' | 'variables' | 'results') => void
-  createSheet: () => void; openResult: (id: string) => void; selectSheet: (index: number) => void; manage: () => void; research: () => void
+  createSheet: () => void; openResult: (id: string) => void; selectSheet: (index: number) => void; activateSheet: (index: number) => void; manage: () => void; research: () => void
 }) {
   const t = useTranslation()
   const [editing, setEditing] = useState(false)
   const topic = profileOf(project.profile)
   const data = project.dataset
-  const sheets = useMemo(() => projectWorksheets(project).map(({ dataset, rules }, i) => ({
-    dataset, rules, name: worksheetName(dataset, i), n: sampleRecords(dataset, rules).included.length,
-  })), [project.dataset, project.rules, project.otherWorksheets, project.worksheetIndex])
+  const sheets = useMemo(() => projectWorksheets(project).map(({ dataset, rules }, i) => {
+    const sample = sampleRecords(dataset, rules).included
+    return { dataset, rules, name: worksheetName(dataset, i), n: sample.length,
+      sample: i === (project.worksheetIndex ?? 0) ? sample : undefined }
+  }), [project.dataset, project.rules, project.otherWorksheets, project.worksheetIndex])
   const current = sheets[project.worksheetIndex ?? 0]
   return <>
     <PageHeading title={project.name} compact actions={<>
@@ -64,7 +66,9 @@ export default function Overview({ project, save, navigate, openResult, selectSh
       {!topic && !data && <button className="button secondary" onClick={createSheet}>{t('手工建表')}</button>}
       {(data || !topic) && <button className="button primary" onClick={() => navigate(data ? 'analysis' : 'data')}>{data ? t('开始分析') : t('导入数据')}</button>}
     </>}>{profilePath(project.profile, t) || project.question || t('项目概览')}</PageHeading>
-    {topic && <DesignWorkspace key={topic.id} project={project} save={next => save(next, true)} model={model}
+    {topic && <DesignWorkspace key={topic.id} project={project} save={save} model={model}
+      sheet={{ names: sheets.map(item => item.name), index: project.worksheetIndex ?? 0,
+        sample: current?.sample ?? [], activate: activateSheet }}
       createSheet={createSheet} importData={importData} research={research} report={report} />}
     {!topic && project.direction === 'economics' && <section className="panel economics-start">
       <div><h2>{t('制度与经济效果')}</h2>

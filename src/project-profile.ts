@@ -2,7 +2,7 @@ import { methods, variableFits, type AnalysisMethod, type MethodSpec } from './a
 import type { Track } from './lab/topics'
 import type { Field } from './manual-worksheet'
 import type { ProjectDirection } from './project-direction'
-import type { Dataset, Settings } from './research'
+import type { Dataset, Settings, Variable } from './research'
 
 // Only stable leaf IDs are persisted. Each one identifies a unique path, so a
 // restore cannot pair a branch of one discipline with another discipline.
@@ -13,7 +13,7 @@ export type Discipline = keyof typeof disciplines
 export const disciplineKeys = Object.keys(disciplines) as Discipline[]
 type Outline = [scope: string, measure: string, interpretation: string]
 export type Advice = [method: AnalysisMethod, outcome: string, ...explanatory: string[]]
-type Profile = {
+export type Profile = {
   id: string; discipline: Discipline; category: string; direction: ProjectDirection; title: string; track?: Track
   unit: string; outline: Outline; fields: Field[]; analyses: Advice[]
 }
@@ -139,15 +139,68 @@ export function validClassification(p: { profile?: string; direction?: ProjectDi
       values.length === 3 && values.every(note => typeof note === 'string' && note.length <= 3000)))
 }
 
-// Match by unique column labels, never by position. Leave unfamiliar data to
-// the method editor, without running an analysis or overwriting any columns.
-export function suggestedSettings(data: Dataset, advice: Advice, t: (key: string) => string): Settings | undefined {
+// Map stable field keys (the original template headings) to variable IDs.
+// A null selection intentionally opts out of a namesake on this worksheet.
+export type ColumnChoices = Record<string, string | null>
+export type ProfileColumns = Record<string, ColumnChoices>
+type Translator = (key: string) => string
+
+export function validColumnChoices(data: Dataset) {
+  const mappings = data.profileColumns
+  if (mappings === undefined) return true
+  if (!mappings || typeof mappings !== 'object' || Array.isArray(mappings)) return false
+  const ids = new Set(data.variables.map(v => v.id))
+  return Object.entries(mappings).every(([profile, choices]) => {
+    const topic = profileOf(profile)
+    if (!topic || !choices || typeof choices !== 'object' || Array.isArray(choices)) return false
+    const assigned = new Set<string>()
+    for (const [name, id] of Object.entries(choices)) {
+      if (!topic.fields.some(field => field.name === name)) return false
+      if (id === null) continue
+      if (!ids.has(id) || assigned.has(id)) return false
+      assigned.add(id)
+    }
+    return true
+  })
+}
+
+export function saveColumnChoices(data: Dataset, topic: Profile, selection?: ColumnChoices): Dataset {
+  const profileColumns = { ...data.profileColumns }
+  if (selection) profileColumns[topic.id] = { ...selection }
+  else delete profileColumns[topic.id]
+  const next = { ...data, profileColumns: Object.keys(profileColumns).length ? profileColumns : undefined }
+  if (!validColumnChoices(next)) throw new Error('工作表已变化，请重新核对字段。')
+  return next
+}
+
+function byLabel(data: Dataset, name: string, t: Translator) {
+  const label = t(name)
+  const matches = data.variables.filter(v => v.name === name || v.name === label)
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+export function resolveColumns(data: Dataset, topic: Profile, t: Translator, selection = data.profileColumns?.[topic.id]) {
+  const assigned = new Set(Object.values(selection ?? {}))
+  return topic.fields.map(field => {
+    const explicit = selection && Object.hasOwn(selection, field.name)
+    const variable = explicit ? data.variables.find(v => v.id === selection[field.name]) : byLabel(data, field.name, t)
+    const available = variable && (explicit || !assigned.has(variable.id)) ? variable : undefined
+    const wrongType = !!available && available.type !== field.type
+    return { field, variable: wrongType ? undefined : available, wrongType }
+  })
+}
+
+// Never substitute a similarly named column or the first variable of a
+// compatible type. Incomplete choices are left to the method editor.
+export function suggestedSettings(data: Dataset, advice: Advice, t: Translator, profile?: string): Settings | undefined {
   const [method, ...names] = advice
   const spec: MethodSpec = methods[method]
+  const topic = profileOf(profile)
+  const mapping = topic ? resolveColumns(data, topic, t) : undefined
   const columns = names.map((name, i) => {
-    const matches = data.variables.filter(v => v.name === name || v.name === t(name))
+    const v: Variable | undefined = mapping ? mapping.find(row => row.field.name === name)?.variable : byLabel(data, name, t)
     const kind = i === 0 ? spec.outcome[1] : spec.second?.[1] ?? spec.multiple?.kind
-    return matches.length === 1 && kind && variableFits(matches[0], kind) ? matches[0].id : undefined
+    return v && kind && variableFits(v, kind) ? v.id : undefined
   })
   if (columns.some(id => !id) || new Set(columns).size !== names.length) return
   const [outcome, ...other] = columns as string[]

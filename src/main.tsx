@@ -2,7 +2,7 @@ import { directionName } from './project-direction'
 import { profileOf, profilePath, suggestedSettings, type Advice } from './project-profile'
 import { NavigationGroup, disclosureKey, useNavigationDrawer } from './project-navigation'
 import { downloadProjectTemplate } from './project-template'
-import type { ProjectStart } from './project-builder'
+import type { ProjectDraft, ProjectStart } from './project-builder'
 import { ProjectSession, useProjectSessions } from './project-sessions'
 import { TechnicalText } from './technical-text'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -129,6 +129,7 @@ function App() {
   const reports = useProjectSessions()
   const studies = useProjectSessions()
   const [archive, setArchive] = useState<{ id?: string }>()
+  const [builderDraft, setBuilderDraft] = useState<ProjectDraft>()
   const [builderRequest, setBuilderRequest] = useState<ProjectStart>()
   const [researchRequest, setResearchRequest] = useState<ResearchRequest>()
   const [reportSource, setReportSource] = useState<AgentSource>()
@@ -169,7 +170,7 @@ function App() {
   const projectBusy = saveState === 'saving' || saveState === 'failed' || workbookBusy || workbookStatus === '正在同步 Excel…'
   // The mounted research workspaces can retain drafts and continue tasks while hidden.
   const pendingWork = reports.pending || studies.pending || aiBusy || batchBusy
-  const cleanProjectList = page === 'overview' && !project && !openingProject && !naming && !fileDraft && !modal &&
+  const cleanProjectList = page === 'overview' && !project && !openingProject && !builderDraft && !naming && !fileDraft && !modal &&
     !deleteTarget && !deleting && !preprocessInput && !pendingWork && !archive
   const desktopUpdate = useDesktopUpdate(desktop && /Macintosh|Mac OS X/i.test(navigator.userAgent), !projectBusy && !pendingWork, cleanProjectList, modal === 'settings')
 
@@ -427,6 +428,7 @@ function App() {
     const draft: Project = !base ? { ...blankProject(name, profile), dataset: data }
       : replace ? { ...base, dataset: data, rules: [] } : appendProjectWorksheets(base, [data])
     const item = await saveProject(draft, source, !!base)
+    if (!base) setBuilderDraft(undefined)
     connectImportedWorkbook(data, connection)
     if (destination === 'report') setReportSource({ projectId: item.id, worksheetId: data.id, scope: 'filtered' })
     if (destination === 'research') setResearchRequest({ kind: 'import', project: item })
@@ -445,6 +447,7 @@ function App() {
 
   function createProject(name: string, profile: string) {
     const item = blankProject(name, profile)
+    setBuilderDraft(undefined)
     openProject(item)
     update(item, false)
     setModal(null)
@@ -601,7 +604,7 @@ function App() {
   }
 
   function openAnalysis(method: Settings['method'], advice?: Advice) {
-    const preferred = project?.dataset && advice ? suggestedSettings(project.dataset, advice, t) : undefined
+    const preferred = project?.dataset && advice ? suggestedSettings(project.dataset, advice, t, project.profile) : undefined
     setSettings(current => advice && !preferred ? { method, group: '', outcome: '', extra: [] } :
       settingsForMethod(project?.dataset ?? null, method, preferred ?? current))
     navigate('analysis')
@@ -802,9 +805,10 @@ function App() {
   else if (!project) body = <WorkspaceHome projects={projectList}
     unfinished={{ research: studies.retained, report: reports.retained }} opening={openingProject} select={selectProject} askToDelete={askToDelete}
     restore={() => openPackage()} notice={deleteNotice} builder={{ request: builderRequest, create: createProject,
+      draft: builderDraft, changeDraft: setBuilderDraft,
       editing: active => setNaming(active ? 'create' : null), useFile: (file, name, profile) => useProjectFile(file, false, name, profile) }}
     example={async item => { openProject(await saveProject(item), 'overview', true) }} />
-  else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} model={openAnalysis} importData={() => openImport()} compute={() => setModal('compute')} report={openReportWorkspace}
+  else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} activateSheet={selectWorksheet} model={openAnalysis} importData={() => openImport()} compute={() => setModal('compute')} report={openReportWorkspace}
     save={(next, typing) => update(next, true, false, typing)} openResult={id => { setSelectedResult(id); navigate('results') }}
     createSheet={() => setModal('new-sheet')} manage={() => setModal('sheets')} selectSheet={index => { selectWorksheet(index); navigate('data') }} research={() => {
       setResearchRequest({ kind: 'overview', project })
