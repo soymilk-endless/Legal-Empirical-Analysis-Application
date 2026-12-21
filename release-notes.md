@@ -1,17 +1,16 @@
-项目概览现在可以直接切换分析工作表，使用已有表格的列名，并在运行前核对每种方法的完整记录数。
+学科固定为法学。选择「法学实证」「法经济学」或「法律人工智能」，填好名称即可开始研究。数据可以稍后再导入。
 
-[Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.50/Legal-Empirical-Analysis-v0.1.50-windows-x64.exe) · [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.50/Legal-Empirical-Analysis-v0.1.50-macos-arm64.dmg) · [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.50/Legal-Empirical-Analysis.html)
+[Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.51/Legal-Empirical-Analysis-v0.1.51-windows-x64.exe) · [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.51/Legal-Empirical-Analysis-v0.1.51-macos-arm64.dmg) · [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.51/Legal-Empirical-Analysis.html)
 
-## 用已有数据开展研究
+## 通用研究流程
 
-- 在「项目概览 → 分析结构」点「对应字段」，为当前研究方向选择实际列。保留原表的列名和取值，重命名已选列后仍可使用。
-- 对应关系随工作表和研究方向保存，也包含在项目备份中。切换方向后再切回，原先的设置和笔记仍在。
-- 每种推荐方法会显示所需变量和完整记录数。缺少字段时，页面会列出待对应的项目。完整记录数根据当前筛选规则、缺失值和字段类型计算。
+- 三类项目共用「研究问题、研究设计、分析与验证、结论整理」四步。点任意一步即可填写，支持跳过、回看和继续编辑。
+- 笔记自动保存。点「查看笔记」可汇总阅读，点标题可回到对应步骤。
+- 在「研究设计」中按需建表、导入或下载模板。人工智能论文的具体任务可在项目左栏的「人工智能研究」中切换。
 
-## 新建项目与操作
+## 已有项目
 
-- 新建时可暂时打开已有项目，同一窗口中返回后可继续选择学科、大类和细分方向。关闭窗口或刷新会清除新建草稿。
-- 切换步骤时面板高度平滑变化，支持方向键、回车、Esc 和系统减弱动态效果设置。小屏幕上可滚动查看字段，保存按钮保持可见。
-- [图文指南](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/blob/v0.1.50/docs/使用指南.md) 增加了字段对应和记录数说明。应用内也可离线阅读。
+- 项目列表支持按大类查找和筛选。「编辑项目资料」可以切换大类，保留研究问题、工作表和结果，后三步笔记按大类分别保存。
+- 旧版设计笔记和已保存的字段对应关系可随项目包恢复。[图文指南](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/blob/v0.1.51/docs/使用指南.md) 已同步更新。
 
 升级前建议在「文件 → 备份项目」保存副本。Windows 安装包未使用代码签名证书。Mac 版适用于 Apple 芯片，采用临时签名，尚未经过 Apple 公证。

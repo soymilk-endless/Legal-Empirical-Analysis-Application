@@ -1,9 +1,10 @@
 export const projectDirections = {
-  empirical: '实证分析',
+  empirical: '法学实证',
   economics: '法经济学',
-  ai: '人工智能',
+  ai: '法律人工智能',
 } as const
 export type ProjectDirection = keyof typeof projectDirections
+export const directionKeys = Object.keys(projectDirections) as ProjectDirection[]
 export function isDirection(value: unknown): value is ProjectDirection {
   return typeof value === 'string' && Object.hasOwn(projectDirections, value)
 }

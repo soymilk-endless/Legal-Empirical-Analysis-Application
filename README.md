@@ -1,14 +1,14 @@
 # 法学实证分析
 
-先选择学科、项目大类和细分方向，创建后直接记录研究设计。可按方向建表、下载 Excel 模板、导入已有记录、核对统计结果并导出 Word 或 PDF。基础分析、论文设计与报告导出均可离线使用。
+法学研究工作台支持本地整理数据、设计研究、核对统计结果和导出 Word、PDF 报告。新建项目时只选一次大类，填写名称即可开始。
 
-## 下载 v0.1.50
+## 下载 v0.1.51
 
 | 平台 | 下载 | 使用方法 |
 | --- | --- | --- |
-| Windows | [Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.50/Legal-Empirical-Analysis-v0.1.50-windows-x64.exe) | 运行安装程序 |
-| macOS | [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.50/Legal-Empirical-Analysis-v0.1.50-macos-arm64.dmg) | 打开镜像，将应用拖入「应用程序」 |
-| 浏览器 | [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.50/Legal-Empirical-Analysis.html) | 下载文件后用新版 Chrome 或 Edge 打开 |
+| Windows | [Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.51/Legal-Empirical-Analysis-v0.1.51-windows-x64.exe) | 运行安装程序 |
+| macOS | [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.51/Legal-Empirical-Analysis-v0.1.51-macos-arm64.dmg) | 打开镜像，将应用拖入「应用程序」 |
+| 浏览器 | [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.51/Legal-Empirical-Analysis.html) | 下载文件后用新版 Chrome 或 Edge 打开 |
 
 [最新发行版](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/latest) · [全部版本](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases) · [图文指南](docs/使用指南.md)
 
@@ -16,20 +16,23 @@ Windows 安装包未使用代码签名证书。Mac 版采用临时签名，尚�
 
 ## 从研究问题开始
 
-1. 在首页选择法学、经济学、社会学、公共管理或计算机科学，再选择项目大类和细分方向。25 个方向各有对应的研究步骤和字段。选好方向后填写名称，即可创建。
-2. 在「项目概览」中填写研究问题和笔记。法学的人工智能项目会直接打开所选的论文设计页。已有表格时，可在命名时展开「同时导入数据」。
-3. 在「分析结构」中核对观察单位，按结构建表或下载空白 Excel 模板。已有表格的列名与模板不同时，点「对应字段」选择实际使用的列。
-4. 多张工作表可直接在项目概览切换。各方法会列出已对应的变量和筛选后可用的完整记录数。点方法名称，核对样本与变量后再运行。
+学科固定为法学。新建时选择「法学实证」「法经济学」或「法律人工智能」，填写项目名称即可开始。已有表格时可展开「同时导入数据」。
 
-![选择学科和查找项目](docs/images/home-list.png)
+三个大类共用「研究问题、研究设计、分析与验证、结论整理」四步，可以自由跳转。笔记自动保存，点「查看笔记」可汇总阅读。编辑项目资料时可切换大类，保留研究问题、工作表和分析结果，后三步的笔记按大类分别保存。
 
-![刑法研究的设计步骤和变量](docs/images/project-design.png)
+在「研究设计」中可建表、导入数据或下载模板。法学实证和法经济学项目可在「分析与验证」中对应字段，核对实际列名和完整记录数。需要设计人工智能论文时，在项目左栏打开「人工智能研究」。
 
-![已有记录的列名和分方法统计的完整记录数](docs/images/project-columns.png)
+![新建与查找项目](docs/images/home-list.png)
 
-临时查看其他项目后，在同一窗口返回即可继续新建。刷新或关闭窗口会清除未创建的草稿。
+![选择项目大类并填写名称](docs/images/project-directions.png)
 
-旧项目仍能打开。进入「编辑项目资料」即可补选分类或更换研究方向。笔记按研究方向保存，字段对应关系按研究方向和工作表分别保存。按 `⌘ K` 或 `Ctrl K` 可查找项目和功能。
+![通用研究步骤与研究笔记](docs/images/project-design.png)
+
+在「分析与验证」中选择工作表，点「对应字段」关联实际列。项目会保存对应关系，原表内容保持不变。运行统计前可核对所用变量和完整记录数。
+
+![核对工作表字段](docs/images/project-field-settings.png)
+
+![查看每项分析的完整记录数](docs/images/project-columns.png)
 
 ## 从模拟案件开始
 

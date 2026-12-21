@@ -1,11 +1,11 @@
 import { downloadFile } from './files'
-import { profileOf } from './project-profile'
+import { profileOf, profilePath } from './project-profile'
 import { workbookMime, workbookTemplate } from './xlsx-workbook'
 
 export function projectTemplate(profile: string, t: (label: string) => string) {
   const topic = profileOf(profile)
-  if (!topic) throw new Error(t('请选择细分方向。'))
-  const name = t(topic.title)
+  if (!topic) throw new Error(t('请选择项目大类。'))
+  const name = topic.historical ? t(topic.historical.title) : profilePath(topic.id, t)
   const variables = topic.fields.map((field, i) => ({
     id: 'column-' + i, sourceName: t(field.name), name: t(field.name), type: field.type,
     codes: [], missing: [],

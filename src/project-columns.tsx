@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowUpRight, Check, ChevronRight, Link2, RotateCcw } from 'lucide-react'
 import { useTranslation } from './interface-language'
-import { type ColumnChoices, type Profile, resolveColumns, saveColumnChoices, suggestedSettings } from './project-profile'
+import { type ColumnChoices, type Profile, profilePath, resolveColumns, saveColumnChoices, suggestedSettings } from './project-profile'
 import { completeCaseCount, methodName, numberText, type Dataset, type Project, type RecordRow } from './research'
 import { Modal } from './ui'
 import { variableTypes } from './variable-dictionary'
@@ -35,8 +35,8 @@ function ColumnDialog({ data, topic, sheet, close, save }: {
       close()
     }}>
       <div className="dialog-body">
-        <h3>{t(topic.title)} · {sheet}</h3>
-        <p className="muted">{t('对应关系只用于当前方向和工作表，保留原列名与数据。')}</p>
+        <h3>{profilePath(topic.id, t)} · {sheet}</h3>
+        <p className="muted">{t('对应关系只用于当前大类和工作表，保留原列名与数据。')}</p>
         <div className="column-list">
           {rows.map(({ field, variable, wrongType }) => {
             const choices = options[field.type]

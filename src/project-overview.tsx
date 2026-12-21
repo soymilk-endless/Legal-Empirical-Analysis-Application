@@ -1,6 +1,6 @@
 import { ProfileFields } from './direction-picker'
 import { directionName } from './project-direction'
-import { profileOf, profilePath } from './project-profile'
+import { previousStudy, profileOf, profilePath } from './project-profile'
 import { DesignWorkspace, type AnalysisLink } from './design-workspace'
 import { useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronRight, FileSpreadsheet, FlaskConical, PencilLine } from 'lucide-react'
@@ -12,14 +12,13 @@ import { Metrics, Modal, PageHeading, Paginated } from './ui'
 function ProjectDetails({ project, close, save }: { project: Project; close: () => void; save: (next: Project) => void }) {
   const t = useTranslation()
   const [profile, setProfile] = useState(project.profile ?? '')
-  const [incomplete, setIncomplete] = useState(false)
   const [name, setName] = useState(project.name)
   const [question, setQuestion] = useState(project.question ?? '')
   const [description, setDescription] = useState(project.description ?? '')
   return <Modal title={t('编辑项目资料')} close={close}>
     <form onSubmit={event => {
       event.preventDefault()
-      if (!name.trim() || incomplete) return
+      if (!name.trim()) return
       const topic = profileOf(profile)
       save({ ...project, ...(topic && { profile, direction: topic.direction }),
         name: name.trim(), question: question.trim(), description: description.trim() })
@@ -27,10 +26,9 @@ function ProjectDetails({ project, close, save }: { project: Project; close: () 
     }}>
       <div className="dialog-body form-stack">
         <label>{t('项目名称')}<input required autoFocus value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
-        <ProfileFields value={profile} optional={!project.profile}
-          change={(id, pending) => { setProfile(id); setIncomplete(pending) }} />
+        <ProfileFields value={profile} optional={!project.profile} change={setProfile} />
         {project.profile && profile && profile !== project.profile && <p className="muted" role="status">
-          {t('切换方向会保留工作表和结果。切回原方向可继续编辑原有笔记。')}</p>}
+          {t('切换大类会保留研究问题、工作表和分析结果。各大类的笔记分别保存。')}</p>}
         <label>{t('研究问题')}<textarea rows={3} maxLength={1500} value={question}
           onChange={e => setQuestion(e.target.value)} /></label>
         <label>{t('项目说明')}<textarea rows={5} maxLength={5000} value={description}
@@ -38,7 +36,7 @@ function ProjectDetails({ project, close, save }: { project: Project; close: () 
       </div>
       <footer className="dialog-actions">
         <button type="button" className="button secondary" onClick={close}>{t('取消')}</button>
-        <button className="button primary" disabled={!name.trim() || incomplete}>{t('保存项目资料')}</button>
+        <button className="button primary" disabled={!name.trim()}>{t('保存项目资料')}</button>
       </footer>
     </form>
   </Modal>
@@ -62,14 +60,15 @@ export default function Overview({ project, save, navigate, openResult, selectSh
   return <>
     <PageHeading title={project.name} compact actions={<>
       <button className="button secondary" onClick={() => setEditing(true)}><PencilLine size={15} />{t('编辑项目资料')}</button>
-      {(!topic || topic.discipline === 'law') && <button className="button secondary" onClick={research}><FlaskConical size={16} />{t('打开论文设计')}</button>}
+      {(!topic || topic.direction === 'ai' || data) && <button className="button secondary" onClick={research}><FlaskConical size={16} />{t('打开论文设计')}</button>}
       {!topic && !data && <button className="button secondary" onClick={createSheet}>{t('手工建表')}</button>}
       {(data || !topic) && <button className="button primary" onClick={() => navigate(data ? 'analysis' : 'data')}>{data ? t('开始分析') : t('导入数据')}</button>}
     </>}>{profilePath(project.profile, t) || project.question || t('项目概览')}</PageHeading>
     {topic && <DesignWorkspace key={topic.id} project={project} save={save} model={model}
       sheet={{ names: sheets.map(item => item.name), index: project.worksheetIndex ?? 0,
         sample: current?.sample ?? [], activate: activateSheet }}
-      createSheet={createSheet} importData={importData} research={research} report={report} />}
+      createSheet={createSheet} importData={importData} report={report}
+      dataPage={() => navigate('data')} results={() => navigate('results')} />}
     {!topic && project.direction === 'economics' && <section className="panel economics-start">
       <div><h2>{t('制度与经济效果')}</h2>
         <p className="muted">{t(data ? '先确定成本或收益的计量单位，再根据结果变量选择模型。'
@@ -84,6 +83,16 @@ export default function Overview({ project, save, navigate, openResult, selectSh
           {t(project.question ? '编辑研究问题' : '记录研究问题')} <ArrowUpRight size={14} /></button>}
       </div>
     </section>}
+    {Object.entries(project.designNotes ?? {}).map(([id, notes]) => {
+      const history = previousStudy(id)
+      if (!history || !notes.some(note => note.trim())) return null
+      return <details className="panel prior-design" key={id} open={!topic && project.profile === id}>
+        <summary>{t('旧版设计笔记')} · {t(history.title)}</summary>
+        {history.headings.map((name, index) => notes[index]?.trim() && <div key={name}>
+          <strong>{t(name)}</strong><p>{notes[index]}</p>
+        </div>)}
+      </details>
+    })}
     {(!topic || data || !!project.results.length) && <>
     <Metrics items={[
       { label: '工作表', value: sheets.length },
@@ -95,7 +104,7 @@ export default function Overview({ project, save, navigate, openResult, selectSh
       <section className="panel">
         <div className="panel-header"><h2>{t('项目资料')}</h2></div>
         <dl className="panel-body facts">
-          <div><dt>{t('研究方向')}</dt><dd>{profilePath(project.profile, t) || t(directionName(project.direction))}</dd></div>
+          <div><dt>{t('项目大类')}</dt><dd>{profilePath(project.profile, t) || t(directionName(project.direction))}</dd></div>
           <div><dt>{t('数据来源')}</dt><dd>{data?.source ?? t('待导入')}</dd></div>
           <div><dt>{t('数据单位')}</dt><dd>{data?.unit ?? '—'}</dd></div>
           <div><dt>{t('筛选条件')}</dt><dd>{data && project.rules.length ?

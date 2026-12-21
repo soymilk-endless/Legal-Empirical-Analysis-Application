@@ -1,5 +1,5 @@
 import { directionName } from './project-direction'
-import { profileOf, profilePath, suggestedSettings, type Advice } from './project-profile'
+import { creationProfile, profileOf, profilePath, suggestedSettings, type Advice } from './project-profile'
 import { NavigationGroup, disclosureKey, useNavigationDrawer } from './project-navigation'
 import { downloadProjectTemplate } from './project-template'
 import type { ProjectDraft, ProjectStart } from './project-builder'
@@ -257,7 +257,8 @@ function App() {
 
   function openProject(item: Project, destination?: Page, saved = false) {
     const resume = studies.retained.includes(item.id) ? 'research' : reports.retained.includes(item.id) ? 'report' : undefined
-    const start = item.direction === 'ai' ? 'research' : item.profile && !item.dataset || item.direction === 'economics' ? 'overview' : preferences.projectView
+    const start = item.direction === 'ai' && !creationProfile(item.profile) ? 'research'
+      : (item.profile && !item.dataset) || (!item.profile && item.direction === 'economics') ? 'overview' : preferences.projectView
     studies.close(item.id)
     reports.close(item.id)
     if (item.id !== currentProject.current?.id) {
@@ -385,7 +386,7 @@ function App() {
     const base = saved ?? blankProject(name, profile)
     const item = appendProjectWorksheets(base, sheets.map(sheet => sheet.data))
     const committed = await saveProject(item, sheets.flatMap(sheet => sheet.source ? [sheet.source] : []), !!saved)
-    openProject(committed, saved || base.direction === 'empirical' ? 'data' : undefined, true)
+    openProject(committed, 'data', true)
     setPreprocessInput(undefined)
   }
 
@@ -432,7 +433,7 @@ function App() {
     connectImportedWorkbook(data, connection)
     if (destination === 'report') setReportSource({ projectId: item.id, worksheetId: data.id, scope: 'filtered' })
     if (destination === 'research') setResearchRequest({ kind: 'import', project: item })
-    openProject(item, base || draft.direction === 'empirical' ? destination : undefined, true)
+    openProject(item, destination, true)
     if (replace && base && !await cleanupReplacedBackups(base, item) && currentProject.current?.id === item.id) {
       setWorkbookStatus('工作表已替换，旧导入备份未能清理。')
     }
@@ -440,8 +441,8 @@ function App() {
   }
 
   function blankProject(name: string, profile?: string): Project {
-    const topic = profileOf(profile)
-    if (!topic) throw new Error(t('请选择细分方向。'))
+    const topic = creationProfile(profile)
+    if (!topic) throw new Error(t('请选择项目大类。'))
     return { id: makeId(), name, profile, direction: topic.direction, dataset: null, rules: [], results: [] }
   }
 
@@ -635,6 +636,7 @@ function App() {
 
   const sheetItem = (label: string, action: WorksheetAction, divider = false) => ({ label, action: () => sheetCommand(action), divider })
 
+  const currentTopic = profileOf(project?.profile)
   const groups: ProjectMenuGroup[] = [
     { name: '文件', items: [
       { label: '导入', items: [
@@ -642,9 +644,8 @@ function App() {
           label: dataFormats[format].label, action: () => openImport(format),
         })),
         { label: '添加工作表', action: () => navigate('documents'), divider: true },
-        ...(project?.profile ? [{ label: '按此结构建表', action: () => setModal('new-sheet') }] : []),
-        ...(!project?.profile || profileOf(project.profile)?.discipline === 'law' ?
-          [{ label: project?.profile ? '裁判文书模板' : 'Excel 模板', action: () => setModal('template') }] : []),
+        ...(currentTopic ? [{ label: '按此结构建表', action: () => setModal('new-sheet') }] : []),
+        { label: currentTopic ? '裁判文书模板' : 'Excel 模板', action: () => setModal('template') },
       ] },
       { label: '下载', items: [
         ...(project?.dataset ? [
@@ -653,7 +654,7 @@ function App() {
             label: dataFormats[format].label, action: () => void doWorkbookAction(format), disabled: workbookBusy,
           })),
         ] : []),
-        project?.profile ? { label: 'Excel 模板', action: () => downloadProjectTemplate(project.profile!, t), divider: !!project.dataset }
+        currentTopic ? { label: 'Excel 模板', action: () => downloadProjectTemplate(currentTopic.id, t), divider: !!project?.dataset }
           : { label: 'Excel 模板', href: caseTemplateUrl, download: templateName, divider: !!project?.dataset },
         ...(workbookControls.backup ? [{ label: '导入备份', action: workbookControls.backup, disabled: workbookBusy }] : []),
       ] },
@@ -887,7 +888,6 @@ function App() {
 
   const compactNav = !sidebarExpanded && !menu
   const treeVisible = !compactNav && projectTreeOpen
-  const currentTopic = profileOf(project?.profile)
   const viewButton = ({ id, title, icon: Icon }: typeof projectViews[number]) =>
     <button type="button" key={id} title={t(title)} className={id === 'data' ? 'project-data-entry' : undefined}
       aria-current={page === id ? 'page' : undefined} onClick={() => openView(id)}>
@@ -913,7 +913,7 @@ function App() {
             <ChevronLeft size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label">{t('返回项目列表')}</span>
           </button>
           <span className="nav-section nav-label" title={profilePath(project.profile, t)}>
-            {t(currentTopic?.title ?? directionName(project.direction))}
+            {profilePath(project.profile, t) || t(directionName(project.direction))}
           </span>
           {views.slice(0, 3).map(viewButton)}
           <NavigationGroup label="数据管理" compact={compactNav} current={dataViews.find(v => v.id === page)?.id}>
@@ -1124,7 +1124,7 @@ function App() {
     {(modal === 'package-export' && project || modal === 'package-import') &&
       <ProjectPackageDialog project={modal === 'package-export' ? project : undefined} file={packageFile}
         close={() => { setPackageFile(undefined); closeDialog() }}
-        restored={result => { setPackageFile(undefined); closeDialog(); openProject(result, result.direction === 'ai' ? 'research' : 'overview', true) }} />}
+        restored={result => { setPackageFile(undefined); closeDialog(); openProject(result, result.direction === 'ai' && !creationProfile(result.profile) ? 'research' : 'overview', true) }} />}
     {preprocessInput && <PreprocessImport input={preprocessInput} projects={projectList} currentProject={project?.id}
       close={() => setPreprocessInput(undefined)} commit={commitPreprocess} />}
     {(modal === 'import' || modal === 'template') && project && <ImportDialog profile={project.profile}

@@ -1,0 +1,38 @@
+// Published before the law-only catalogue. Keep the old headings for reading
+// notes and validating backups, never for creating projects or offering tasks.
+type LegacyProfile = { title: string; outline: string[]; fields: string[] }
+const legacy = new Map<string, LegacyProfile>([
+  ['consumption', { title: '家庭消费', outline: ['家庭样本与调查期', '收支与价格口径', '消费结构与收入差异'],
+    fields: ['家庭编号', '地区类型', '可支配收入', '消费支出', '家庭人口'] }],
+  ['enterprise', { title: '企业生产', outline: ['行业与企业范围', '投入产出计量', '产出差异与规模效应'],
+    fields: ['企业编号', '行业', '资本投入', '劳动投入', '产出总额'] }],
+  ['growth', { title: '区域增长', outline: ['区域边界与年份', '不变价与人口口径', '增长差异与地区关联'],
+    fields: ['地区年度编号', '区域', '年份', '人均产出', '投资率', '增长率'] }],
+  ['employment', { title: '劳动力市场', outline: ['劳动力覆盖范围', '就业与工资口径', '地区差异与季节性'],
+    fields: ['地区季度编号', '区域', '季度', '就业率', '平均工资', '劳动参与率'] }],
+  ['scale', { title: '问卷与量表', outline: ['抽样框与回收情况', '题项与反向计分', '内部一致性与测量偏差'],
+    fields: ['问卷编号', '样本组别', '题项一', '题项二', '题项三'] }],
+  ['participation', { title: '社会参与', outline: ['调查对象与参与范围', '参与频率和渠道', '群体差异与选择偏差'],
+    fields: ['受访者编号', '群体', '参与渠道', '参与次数', '参与时长'] }],
+  ['mobility', { title: '代际流动', outline: ['代际关系与配对规则', '职业阶层划分', '流动方向与样本限制'],
+    fields: ['配对编号', '父母职业阶层', '子女职业阶层', '父母教育年限', '子女教育年限'] }],
+  ['inequality', { title: '群体差异', outline: ['群体划分与样本来源', '资源分配指标', '差异来源与混杂因素'],
+    fields: ['个体编号', '群体', '职业类别', '教育年限', '劳动收入'] }],
+  ['evaluation', { title: '政策实施效果', outline: ['政策对象与执行时间', '基准期与追踪指标', '前后变化与同期干扰'],
+    fields: ['对象编号', '实施组别', '实施前指标', '实施后指标'] }],
+  ['coverage', { title: '政策覆盖', outline: ['目标群体与资格标准', '申请和受益认定', '覆盖差异与遗漏风险'],
+    fields: ['申请编号', '目标群体', '是否符合资格', '是否受益', '给付金额'] }],
+  ['performance', { title: '服务绩效', outline: ['服务事项与办理环节', '办理时限和办结标准', '效率差异与积压原因'],
+    fields: ['办件编号', '服务事项', '办理渠道', '是否按期办结', '办理时长', '办理成本'] }],
+  ['satisfaction', { title: '公众满意度', outline: ['服务对象与评价渠道', '评分口径与未评价处理', '满意度差异与反馈偏差'],
+    fields: ['评价编号', '服务机构', '评价渠道', '满意度评分', '等候时长'] }],
+  ['classification', { title: '分类模型', outline: ['分类任务与测试集', '标签定义和预测记录', '误分类与类别差异'],
+    fields: ['样本编号', '真实类别', '预测类别', '置信度'] }],
+  ['benchmark', { title: '算法效率', outline: ['计算环境与输入规模', '运行时间与资源采集', '性能瓶颈与可复现性'],
+    fields: ['运行编号', '算法版本', '输入规模', '运行耗时', '峰值内存'] }],
+  ['latency', { title: '系统性能', outline: ['负载场景与测试窗口', '响应时延与失败标准', '尾部时延与稳定性'],
+    fields: ['请求编号', '服务节点', '请求状态', '并发量', '响应时延'] }],
+  ['usability', { title: '交互可用性', outline: ['用户群体与操作任务', '完成标准与交互成本', '障碍位置与完成差异'],
+    fields: ['记录编号', '界面版本', '是否完成', '操作次数', '任务耗时'] }],
+])
+export function legacyProfile(id?: string) { return id ? legacy.get(id) : undefined }

@@ -1230,7 +1230,7 @@ export const workbenchEnglish: Readonly<Record<string, string>> = {
   "请选用本机项目的实测工作表。": "Select a project worksheet with measured results.",
   "可先检查更新。保存草稿、完成任务后再安装并重启。": "Check now. Save drafts and finish tasks before installing and restarting.",
   "打开项目，在“一站式实证分析”中选择工作表和样本，检查数据并确认处理方式。": "Open a project and select a worksheet and sample in Guided Analysis. Review the data and confirm the treatments.",
-  "新建人工智能项目，或打开项目中的“人工智能研究”。选择法律判决预测、法律信息检索或合同生成。": "Create an AI project or open AI Research in a project. Select judgment prediction, legal information retrieval or contract generation.",
+  "在项目左栏打开“人工智能研究”。工作台内可切换法律判决预测、法律信息检索和合同生成。": "Open AI Research in the project sidebar. Switch between judgment prediction, legal information retrieval and contract generation.",
   "写下研究问题、改进思路和验证办法。可以随时保存版本或导出提纲 Word。": "Write down your question, proposed improvement and evaluation plan. Save a version or export your outline as a Word file at any time.",
   "研究草稿待保存": "Unsaved research",
   "分析未完成": "Analysis in progress",

@@ -254,7 +254,7 @@ export function DataPage({ data, profile, tools, openImport, openTemplate, openD
       <ProjectDrop openImport={() => openImport()} useFile={openImport} />
       <div className="panel home-quick">
         <button type="button" onClick={tools.create}><Plus size={18} />{t('手工建表')}<ChevronRight size={15} /></button>
-        {profile ? <button type="button" onClick={() => downloadProjectTemplate(profile, t)}>
+        {profile && profileOf(profile) ? <button type="button" onClick={() => downloadProjectTemplate(profile, t)}>
           <FileSpreadsheet size={18} />{t('下载 Excel 模板')}<Download size={15} /></button> : <>
         <button type="button" onClick={openTemplate}><FileSpreadsheet size={18} />{t('导入 Excel 模板')}<ChevronRight size={15} /></button>
         <a href={caseTemplateUrl} download={templateName}><FileSpreadsheet size={18} />{t('下载 Excel 模板')}<Download size={15} /></a>
@@ -263,7 +263,7 @@ export function DataPage({ data, profile, tools, openImport, openTemplate, openD
     </div>
     <div className="data-start-note">
       <FileStack size={20} aria-hidden="true" />
-      <span>{t(profile && profileOf(profile)?.discipline !== 'law' ? '在数据预处理中可一次选择多张工作表，逐表核对后加入项目。'
+      <span>{t(profile && !profileOf(profile) ? '在数据预处理中可一次选择多张工作表，逐表核对后加入项目。'
         : '只有裁判文书？可先提取字段，复核后将记录添加到这个项目。')}</span>
       <button type="button" className="text-button" onClick={openDocuments}>{t('数据预处理')} <ArrowRight size={15} /></button>
     </div>
