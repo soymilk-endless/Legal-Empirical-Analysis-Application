@@ -1,5 +1,8 @@
-import { useRef, useState } from 'react'
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, FilePenLine, Table2, Upload } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Copy, Download, FilePenLine, Table2, Upload } from 'lucide-react'
+import { copyToClipboard } from './copy-text'
+import { directionName } from './project-direction'
+import { readStudyStep, rememberStudyStep } from './study-position'
 import { downloadProjectTemplate } from './project-template'
 import { useTranslation } from './interface-language'
 import { ProjectColumns, type SheetContext } from './project-columns'
@@ -15,13 +18,36 @@ const prompts = {
   ai: ['想解决什么法律研究问题？', '记录研究思路和验证方案', '记录实验结果与误差分析', '总结研究发现和局限'],
 }
 
-function initialStep(key: string, values: string[]) {
-  try {
-    const stored = sessionStorage.getItem(key)
-    if (stored && /^[0-3]$/.test(stored)) return Number(stored)
-  } catch { /* If storage is disabled, resume at the next empty note. */ }
-  const empty = values.findIndex(value => !value.trim())
-  return empty < 0 ? values.length - 1 : empty
+function StudySummary({ title, category, values, close, edit }: {
+  title: string; category: string; values: string[]; close: () => void; edit: (index: number) => void
+}) {
+  const t = useTranslation()
+  const [status, setStatus] = useState<'ready' | 'copying' | 'copied' | 'failed'>('ready')
+  const sections = studySteps.flatMap((label, index) =>
+    values[index].trim() ? [{ label: t(label), value: values[index], index }] : [])
+  async function copyNotes() {
+    const parts = sections.map(({ label, value }) => label + '\n' + value)
+    setStatus('copying')
+    try {
+      await copyToClipboard([title + '\n' + category, ...parts].join('\n\n'))
+      setStatus('copied')
+    } catch { setStatus('failed') }
+  }
+  return <Modal title={t('研究笔记')} close={close} className="study-summary">
+    <div className="dialog-body">
+      <h3>{title}</h3><p className="muted">{category}</p>
+      {sections.map(({ label, value, index }) => <section key={index}>
+        <button type="button" className="text-button" onClick={() => edit(index)}>
+          {label}<ChevronRight size={14} /></button>
+        <p>{value}</p>
+      </section>)}
+    </div>
+    <footer className="dialog-actions">
+      <span role="status">{status === 'failed' ? t('复制失败，请选中文本后复制。') : status === 'copied' ? t('已复制') : ''}</span>
+      <button type="button" className="button secondary" onClick={copyNotes} disabled={status === 'copying'}>
+        <Copy size={15} />{t('复制笔记')}</button>
+    </footer>
+  </Modal>
 }
 
 export function DesignWorkspace({ project, save, sheet, model, createSheet, importData, report, dataPage, results }: {
@@ -29,28 +55,47 @@ export function DesignWorkspace({ project, save, sheet, model, createSheet, impo
   createSheet: () => void; importData: () => void; report: () => void; dataPage: () => void; results: () => void
 }) {
   const t = useTranslation()
-  const topic = profileOf(project.profile)!
-  const notes = project.designNotes?.[topic.direction] ?? ['', '', '']
+  const topic = profileOf(project.profile)
+  const direction = project.direction ?? 'empirical'
+  const notes = project.designNotes?.[direction] ?? ['', '', '']
   const values = [project.question ?? '', ...notes]
-  const position = 'legal-empirical-study-step:' + project.id + ':' + topic.direction
-  const [step, setStep] = useState(() => initialStep(position, values))
+  const [step, setStep] = useState(() => readStudyStep(project.id, direction, values))
+  const lastStored = useRef<number | undefined>(undefined)
+  const restoreFocus = useRef(false)
   const [summary, setSummary] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const data = project.dataset
   const filled = values.filter(value => value.trim()).length
   const finalStep = studySteps.length - 1
 
+  useLayoutEffect(() => {
+    if (!summary && restoreFocus.current) {
+      restoreFocus.current = false
+      field.current?.focus()
+    }
+  }, [summary])
+
+  function remember(index: number) {
+    if (lastStored.current === index) return
+    lastStored.current = index
+    rememberStudyStep(project.id, direction, index)
+  }
+
   function change(value: string) {
+    remember(step)
     if (!step) save({ ...project, question: value }, true)
     else {
       const updated = notes.map((note, i) => i === step - 1 ? value : note)
-      save({ ...project, designNotes: { ...project.designNotes, [topic.direction]: updated } }, true)
+      save({ ...project, designNotes: { ...project.designNotes, [direction]: updated } }, true)
     }
   }
   function show(index: number) {
     setStep(index)
-    try { sessionStorage.setItem(position, String(index)) } catch { /* Keep working in memory. */ }
-    field.current?.focus({ preventScroll: true })
+    remember(index)
+    if (summary) {
+      restoreFocus.current = true
+      setSummary(false)
+    } else field.current?.focus({ preventScroll: true })
   }
 
   return <div className="design-workspace">
@@ -73,7 +118,7 @@ export function DesignWorkspace({ project, save, sheet, model, createSheet, impo
         <div className="design-edit">
           <label>{t(studySteps[step])}
             <textarea ref={field} value={values[step]} rows={6} maxLength={step === 0 ? 1500 : 3000}
-              placeholder={t(prompts[topic.direction][step])} onChange={event => change(event.target.value)}
+              placeholder={t(prompts[direction][step])} onChange={event => change(event.target.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing && step < finalStep) {
                   event.preventDefault(); show(step + 1)
@@ -84,14 +129,14 @@ export function DesignWorkspace({ project, save, sheet, model, createSheet, impo
             {step > 0 && <button className="text-button" onClick={() => show(step - 1)}><ChevronLeft size={14} />{t('上一步')}</button>}
             {step < finalStep && <button className="text-button next-step" onClick={() => show(step + 1)}>{t('下一步')}<ChevronRight size={14} /></button>}
           </div>
-          {(step === 1 || step === 2 && !data && topic.direction !== 'ai') &&
+          {(step === 1 || step === 2 && !data && direction !== 'ai') &&
             <div className="study-actions actions wrap">
               {data ? <button className="button secondary" onClick={dataPage}><Table2 size={15} />{t('查看数据')}</button> :
                 <button className="button secondary" onClick={createSheet}><Table2 size={15} />{t('手工建表')}</button>}
               <button className="button secondary" onClick={importData}><Upload size={15} />{t('导入数据')}</button>
-              <button className="text-button" onClick={() => downloadProjectTemplate(topic.id, t)}><Download size={15} />{t('下载 Excel 模板')}</button>
+              {topic && <button className="text-button" onClick={() => downloadProjectTemplate(topic.id, t)}><Download size={15} />{t('下载 Excel 模板')}</button>}
             </div>}
-          {step === 2 && data && topic.direction !== 'ai' && <div className="study-actions study-columns">
+          {step === 2 && data && topic && direction !== 'ai' && <div className="study-actions study-columns">
             <ProjectColumns key={data.id} project={project} topic={topic} model={model} save={save} sheet={sheet} />
           </div>}
           {step === finalStep && (data || !!project.results.length) && <div className="study-actions actions wrap">
@@ -101,15 +146,7 @@ export function DesignWorkspace({ project, save, sheet, model, createSheet, impo
         </div>
       </div>
     </section>
-    {summary && <Modal title={t('研究笔记')} close={() => setSummary(false)} className="study-summary">
-      <div className="dialog-body">
-        <h3>{project.name}</h3><p className="muted">{profilePath(project.profile, t)}</p>
-        {studySteps.map((label, i) => values[i].trim() && <section key={label}>
-          <button type="button" className="text-button" onClick={() => { setSummary(false); show(i) }}>
-            {t(label)}<ChevronRight size={14} /></button>
-          <p>{values[i]}</p>
-        </section>)}
-      </div>
-    </Modal>}
+    {summary && <StudySummary title={project.name} category={profilePath(project.profile, t) || t(directionName(direction))}
+      values={values} close={() => setSummary(false)} edit={show} />}
   </div>
 }

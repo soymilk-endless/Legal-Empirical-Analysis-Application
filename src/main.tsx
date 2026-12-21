@@ -257,8 +257,7 @@ function App() {
 
   function openProject(item: Project, destination?: Page, saved = false) {
     const resume = studies.retained.includes(item.id) ? 'research' : reports.retained.includes(item.id) ? 'report' : undefined
-    const start = item.direction === 'ai' && !creationProfile(item.profile) ? 'research'
-      : (item.profile && !item.dataset) || (!item.profile && item.direction === 'economics') ? 'overview' : preferences.projectView
+    const start = item.dataset ? preferences.projectView : 'overview'
     studies.close(item.id)
     reports.close(item.id)
     if (item.id !== currentProject.current?.id) {
@@ -317,7 +316,7 @@ function App() {
     else setProjectTreeOpen(!projectTreeOpen)
   }
 
-  async function selectProject(id: string) {
+  async function selectProject(id: string, destination?: 'overview') {
     const request = { id }
     projectOpenRequest.current = request
     setOpeningProject(id)
@@ -329,7 +328,7 @@ function App() {
         setProjectList(all => all.filter(entry => entry.id !== id))
         throw new Error('找不到该项目。')
       }
-      openProject(item)
+      openProject(item, destination)
     } catch (error) {
       if (projectOpenRequest.current === request) {
         setProjectOpenError(errorMessage(error))
@@ -809,7 +808,7 @@ function App() {
       draft: builderDraft, changeDraft: setBuilderDraft,
       editing: active => setNaming(active ? 'create' : null), useFile: (file, name, profile) => useProjectFile(file, false, name, profile) }}
     example={async item => { openProject(await saveProject(item), 'overview', true) }} />
-  else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} activateSheet={selectWorksheet} model={openAnalysis} importData={() => openImport()} compute={() => setModal('compute')} report={openReportWorkspace}
+  else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} activateSheet={selectWorksheet} model={openAnalysis} importData={() => openImport()} report={openReportWorkspace}
     save={(next, typing) => update(next, true, false, typing)} openResult={id => { setSelectedResult(id); navigate('results') }}
     createSheet={() => setModal('new-sheet')} manage={() => setModal('sheets')} selectSheet={index => { selectWorksheet(index); navigate('data') }} research={() => {
       setResearchRequest({ kind: 'overview', project })
@@ -1124,7 +1123,7 @@ function App() {
     {(modal === 'package-export' && project || modal === 'package-import') &&
       <ProjectPackageDialog project={modal === 'package-export' ? project : undefined} file={packageFile}
         close={() => { setPackageFile(undefined); closeDialog() }}
-        restored={result => { setPackageFile(undefined); closeDialog(); openProject(result, result.direction === 'ai' && !creationProfile(result.profile) ? 'research' : 'overview', true) }} />}
+        restored={result => { setPackageFile(undefined); closeDialog(); openProject(result, 'overview', true) }} />}
     {preprocessInput && <PreprocessImport input={preprocessInput} projects={projectList} currentProject={project?.id}
       close={() => setPreprocessInput(undefined)} commit={commitPreprocess} />}
     {(modal === 'import' || modal === 'template') && project && <ImportDialog profile={project.profile}

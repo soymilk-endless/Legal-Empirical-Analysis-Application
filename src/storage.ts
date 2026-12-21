@@ -1,4 +1,5 @@
 import { validClassification } from './project-profile'
+import { clearStudySteps } from './study-position'
 import { isDirection, type ProjectDirection } from './project-direction'
 import { checkedProject } from './project-check'
 import { LocalDatabaseUnavailable, localDatabase, localTransaction } from './local-database'
@@ -435,6 +436,7 @@ export async function deleteProject(id: string, expected?: ProjectSummary): Prom
 }
 
 function removeProjectSummary(id: string) {
+  clearStudySteps(id)
   try { localStorage.removeItem(summaryPrefix + id) }
   catch { /* The directory is reconciled with local storage on startup. */ }
 }

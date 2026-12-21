@@ -1,9 +1,10 @@
 import { directionName, directionKeys } from './project-direction'
 import { useEffect, useMemo, useState } from 'react'
-import { Folder, FolderOpen, Search, Star, Trash2 } from 'lucide-react'
+import { FilePenLine, Folder, FolderOpen, Search, Star, Trash2 } from 'lucide-react'
 import { useTranslation } from './interface-language'
 import { dateTime, numberText } from './research'
-import { projectGroup, profilePath } from './project-profile'
+import { projectGroup, profilePath, studySteps } from './project-profile'
+import { savedStudyStep } from './study-position'
 import type { ProjectSummary } from './storage'
 import { Paginated } from './ui'
 
@@ -20,7 +21,7 @@ function readFavorites() {
 
 export function ProjectCatalog({ projects, unfinished, opening, select, askToDelete }: {
   unfinished: { research: string[]; report: string[] }
-  projects: ProjectSummary[]; opening: string; select: (id: string) => void; askToDelete: (summary: ProjectSummary) => void
+  projects: ProjectSummary[]; opening: string; select: (id: string, destination?: 'overview') => void; askToDelete: (summary: ProjectSummary) => void
 }) {
   const t = useTranslation()
   const [category, setCategory] = useState('')
@@ -95,16 +96,23 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
     {!!items.length && <div className="catalog-grid catalog-head" aria-hidden="true">
       <span>{t('项目名称')}</span><span>{t('工作表')}</span><span>{t('记录数')}</span><span>{t('分析结果')}</span><span>{t('最近更新')}</span>
     </div>}
-    {items.length ? <Paginated key={query + ':' + order + filterStars + selectedGroup} count={items.length}>{(start, end) => items.slice(start, end).map(item =>
-      <div className="project-row" key={item.id}>
+    {items.length ? <Paginated key={query + ':' + order + filterStars + selectedGroup} count={items.length}>{(start, end) => items.slice(start, end).map(item => {
+      const step = savedStudyStep(item.id, item.direction ?? 'empirical')
+      const resume = step !== undefined && t(studySteps[step])
+      return <div className="project-row" key={item.id}>
+        {resume && <button type="button" className="catalog-resume" aria-label={t('继续「{name}」的{step}', { name: item.name, step: resume })}
+          title={t('继续「{name}」的{step}', { name: item.name, step: resume })} disabled={opening === item.id}
+          onClick={() => select(item.id, 'overview')}><FilePenLine size={18} aria-hidden="true" /></button>}
         <button className="project-item catalog-grid" onClick={() => select(item.id)} disabled={opening === item.id}>
-          <span className="catalog-name"><span className="small-tile"><Folder size={19} /></span><span className="catalog-identity"><strong>{item.name}</strong><small>{profilePath(item.profile, t) || t(directionName(item.direction))}
+          <span className="catalog-name">{!resume && <span className="small-tile"><Folder size={19} /></span>}
+            <span className="catalog-identity"><strong>{item.name}</strong><small>{profilePath(item.profile, t) || t(directionName(item.direction))}
+            {resume && <span className="catalog-current-step"> · {resume}</span>}
             {unfinished.research.includes(item.id) && <span className="project-unsaved"> · {t('研究草稿待保存')}</span>}
             {unfinished.report.includes(item.id) && <span className="project-unsaved"> · {t('分析未完成')}</span>}
           </small></span>
             {opening === item.id && <small role="status">{t('正在打开…')}</small>}</span>
           <span className="catalog-count">{item.worksheetCount ?? '—'}<span>{t('工作表')}</span></span>
-          <span className="catalog-count">{item.recordCount === null ? t('研究设计') : <>{numberText(item.recordCount)}<span>{t('条记录')}</span></>}</span>
+          <span className="catalog-count">{item.recordCount === null ? '—' : <>{numberText(item.recordCount)}<span>{t('条记录')}</span></>}</span>
           <span className="catalog-count">{item.resultCount}<span>{t('项结果')}</span></span>
           <time dateTime={item.updatedAt}>{item.updatedAt ? dateTime(item.updatedAt) : '—'}</time>
         </button>
@@ -113,7 +121,8 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
           onClick={() => star(item.id)}><Star size={17} fill={favorites.has(item.id) ? 'currentColor' : 'none'} /></button>
         <button type="button" className="icon-button project-delete" title={t('删除项目')} aria-label={t('删除项目 {name}', { name: item.name })}
           onClick={() => askToDelete(item)}><Trash2 size={17} /></button>
-      </div>)}</Paginated> : !projects.length ? <div className="catalog-empty">
+      </div>
+    })}</Paginated> : !projects.length ? <div className="catalog-empty">
         <FolderOpen size={30} strokeWidth={1.5} />
         <p>{t('本机暂无保存的项目。')}</p>
         <small>{t('选择项目大类，或打开示例项目。')}</small>

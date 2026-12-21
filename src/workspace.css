@@ -120,6 +120,20 @@
 .catalog-name { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .catalog-name .small-tile { width: 35px; height: 35px; border-radius: 8px; background: #fdf5e2; color: #98681a; border: 0; }
 .catalog-grid time { color: var(--muted); font-size: .83rem; }
+.project-row:has(.catalog-resume) { position: relative; }
+.catalog-resume {
+  position: absolute; inset-inline-start: 20px; z-index: 1; align-self: center;
+  width: 35px; height: 35px; display: grid; place-items: center; border: 0;
+  border-radius: 8px; background: #eaf4ef; color: var(--accent);
+}
+.catalog-resume:hover, .catalog-resume:focus-visible { background: var(--accent); color: white; }
+.catalog-resume + .project-item .catalog-name { padding-inline-start: 46px; }
+.catalog-current-step { color: var(--accent); }
+@media (max-width: 960px) {
+  .catalog-resume { inset-inline-start: 8px; }
+  .project-row .catalog-resume + .project-item { padding-inline-start: 49px; }
+  .catalog-resume + .project-item .catalog-name { padding-inline-start: 0; }
+}
 .catalog-count > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .catalog-empty { text-align: center; color: var(--muted); padding: 36px 14px 40px; }
 .catalog-empty svg { color: #75978b; }
@@ -564,43 +578,11 @@ a .technical-term { text-decoration: none; }
 .sidebar .nav-divider { margin: 9px 6px; border-top: 1px solid #ffffff29; }
 .sidebar .project-data-entry { margin-top: 7px; }
 .project-breadcrumb { display: inline-flex; flex: none; align-items: center; gap: 9px; color: var(--muted); }
-.project-name-field:has(.direction-picker) { display: grid; padding: 18px 20px; gap: 14px; }
-.project-name-field:has(.direction-picker) > label { max-width: none; }
-.project-name-field:has(.direction-picker) > .actions { justify-content: flex-end; }
-.direction-picker { min-width: 0; border: 0; margin: 0; padding: 0; }
-.direction-picker legend { font-size: .87rem; font-weight: 550; padding: 0 0 7px; }
-.direction-picker > div { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0,1fr)); }
-.direction-picker > div > label { max-width: none; position: relative; cursor: pointer; display: grid; }
-.direction-picker input[type=radio] {
-  position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; padding: 0;
-}
-.direction-picker label > span {
-  display: flex; gap: 12px; align-items: center; border: 1px solid var(--border);
-  background: white; border-radius: 9px; padding: 15px 14px; min-width: 0;
-}
-.direction-picker label:hover > span { border-color: #7ba098; }
-.direction-picker label > span > svg { flex: none; color: var(--accent); }
-.direction-picker .direction-check { margin-inline-start: auto; }
-.direction-picker label > span > span { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
-.direction-picker strong { font-size: .94rem; }
-.direction-picker small, .catalog-identity small { color: var(--muted); font-weight: 400; }
-.direction-picker input:checked + span { background: #edf6f1; border-color: var(--accent); box-shadow: inset 0 0 0 .5px var(--accent); }
-.direction-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.catalog-identity small { color: var(--muted); font-weight: 400; }
 .catalog-identity { display: grid; min-width: 0; gap: 3px; }
 .catalog-name .catalog-identity small { display: block; margin: 0; line-height: 1.3; font-size: .78rem; }
-.economics-start {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 13px 25px; padding: 16px 20px; margin: 0 0 18px; background: #f3f8f5;
-}
-.economics-start p { margin-top: 5px; font-size: .88rem; }
 @media (max-width: 980px) {
-  .direction-picker label > span { gap: 8px; padding: 12px; }
   .project-breadcrumb { display: none; }
-}
-@media (max-width: 860px) {
-  .direction-picker > div { grid-template-columns: 1fr; gap: 7px; }
-  .direction-picker label > span { padding: 10px 12px; gap: 12px; }
-  .direction-picker label > span > span { display: flex; flex-wrap: wrap; gap: 3px 14px; align-items: baseline; }
 }
 @media (max-height: 780px) {
   .sidebar .nav-divider { margin-block: 5px; }

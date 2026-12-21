@@ -94,9 +94,14 @@ export function validClassification(p: { profile?: string; direction?: ProjectDi
     if (!direction || direction !== p.direction) return false
   }
   const notes = p.designNotes
-  return notes === undefined || Boolean(p.profile && notes && typeof notes === 'object' && !Array.isArray(notes) &&
-    Object.entries(notes).every(([key, values]) => (registry.has(key) || legacyProfile(key)) && Array.isArray(values) &&
-      values.length === studySteps.length - 1 && values.every(note => typeof note === 'string' && note.length <= 3000)))
+  if (notes === undefined) return true
+  if (!notes || typeof notes !== 'object' || Array.isArray(notes)) return false
+  // Projects predating categories can write general notes without being
+  // reclassified. They have no historical templates of their own.
+  const entries = Object.entries(notes)
+  if (!p.profile && (entries.length !== 1 || entries[0][0] !== (p.direction ?? 'empirical'))) return false
+  return entries.every(([key, values]) => (registry.has(key) || legacyProfile(key)) && Array.isArray(values) &&
+    values.length === studySteps.length - 1 && values.every(note => typeof note === 'string' && note.length <= 3000))
 }
 
 // Map stable field keys (the original template headings) to variable IDs.

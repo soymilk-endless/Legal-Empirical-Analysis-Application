@@ -9,7 +9,7 @@ import { errorMessage, Modal } from './ui'
 
 export function WorkspaceHome({ projects, unfinished, opening, select, askToDelete, builder, restore, notice, example }: {
   unfinished: { research: string[]; report: string[] }
-  projects: ProjectSummary[]; opening: string; select: (id: string) => void; askToDelete: (item: ProjectSummary) => void
+  projects: ProjectSummary[]; opening: string; select: (id: string, destination?: 'overview') => void; askToDelete: (item: ProjectSummary) => void
   builder: ProjectBuilderProps; restore: () => void; notice: string; example: (item: Project) => Promise<void>
 }) {
   const t = useTranslation()

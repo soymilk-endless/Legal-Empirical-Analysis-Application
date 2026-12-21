@@ -42,14 +42,13 @@ function ProjectDetails({ project, close, save }: { project: Project; close: () 
   </Modal>
 }
 
-export default function Overview({ project, save, navigate, openResult, selectSheet, activateSheet, createSheet, manage, research, report, model, compute, importData }: {
-  report: () => void; model: AnalysisLink; compute: () => void; importData: () => void
+export default function Overview({ project, save, navigate, openResult, selectSheet, activateSheet, createSheet, manage, research, report, model, importData }: {
+  report: () => void; model: AnalysisLink; importData: () => void
   project: Project; save: (next: Project, typing?: boolean) => void; navigate: (page: 'data' | 'analysis' | 'sample' | 'variables' | 'results') => void
   createSheet: () => void; openResult: (id: string) => void; selectSheet: (index: number) => void; activateSheet: (index: number) => void; manage: () => void; research: () => void
 }) {
   const t = useTranslation()
   const [editing, setEditing] = useState(false)
-  const topic = profileOf(project.profile)
   const data = project.dataset
   const sheets = useMemo(() => projectWorksheets(project).map(({ dataset, rules }, i) => {
     const sample = sampleRecords(dataset, rules).included
@@ -60,40 +59,25 @@ export default function Overview({ project, save, navigate, openResult, selectSh
   return <>
     <PageHeading title={project.name} compact actions={<>
       <button className="button secondary" onClick={() => setEditing(true)}><PencilLine size={15} />{t('编辑项目资料')}</button>
-      {(!topic || topic.direction === 'ai' || data) && <button className="button secondary" onClick={research}><FlaskConical size={16} />{t('打开论文设计')}</button>}
-      {!topic && !data && <button className="button secondary" onClick={createSheet}>{t('手工建表')}</button>}
-      {(data || !topic) && <button className="button primary" onClick={() => navigate(data ? 'analysis' : 'data')}>{data ? t('开始分析') : t('导入数据')}</button>}
-    </>}>{profilePath(project.profile, t) || project.question || t('项目概览')}</PageHeading>
-    {topic && <DesignWorkspace key={topic.id} project={project} save={save} model={model}
+      {(project.direction === 'ai' || data) && <button className="button secondary" onClick={research}><FlaskConical size={16} />{t('打开论文设计')}</button>}
+      {data && <button className="button primary" onClick={() => navigate('analysis')}>{t('开始分析')}</button>}
+    </>}>{profilePath(project.profile, t) || t(directionName(project.direction))}</PageHeading>
+    <DesignWorkspace key={project.profile ?? project.direction ?? 'empirical'} project={project} save={save} model={model}
       sheet={{ names: sheets.map(item => item.name), index: project.worksheetIndex ?? 0,
         sample: current?.sample ?? [], activate: activateSheet }}
       createSheet={createSheet} importData={importData} report={report}
-      dataPage={() => navigate('data')} results={() => navigate('results')} />}
-    {!topic && project.direction === 'economics' && <section className="panel economics-start">
-      <div><h2>{t('制度与经济效果')}</h2>
-        <p className="muted">{t(data ? '先确定成本或收益的计量单位，再根据结果变量选择模型。'
-          : '记录研究问题，导入经济数据后可计算成本、收益并估计制度影响。')}</p></div>
-      <div className="actions wrap">
-        {data ? <>
-          <button type="button" className="button secondary" onClick={compute}>{t('计算变量')}</button>
-          <button type="button" className="button secondary" onClick={() => model('linear')}>{t('多元线性回归')}</button>
-          <button type="button" className="button secondary" onClick={() => model('logistic')}>{t('二元 Logistic 回归')}</button>
-          <button type="button" className="text-button" onClick={report}>{t('生成分析报告')} <ArrowUpRight size={14} /></button>
-        </> : <button type="button" className="text-button" onClick={() => setEditing(true)}>
-          {t(project.question ? '编辑研究问题' : '记录研究问题')} <ArrowUpRight size={14} /></button>}
-      </div>
-    </section>}
+      dataPage={() => navigate('data')} results={() => navigate('results')} />
     {Object.entries(project.designNotes ?? {}).map(([id, notes]) => {
       const history = previousStudy(id)
       if (!history || !notes.some(note => note.trim())) return null
-      return <details className="panel prior-design" key={id} open={!topic && project.profile === id}>
+      return <details className="panel prior-design" key={id} open={!profileOf(project.profile) && project.profile === id}>
         <summary>{t('旧版设计笔记')} · {t(history.title)}</summary>
         {history.headings.map((name, index) => notes[index]?.trim() && <div key={name}>
           <strong>{t(name)}</strong><p>{notes[index]}</p>
         </div>)}
       </details>
     })}
-    {(!topic || data || !!project.results.length) && <>
+    {(data || !!project.results.length) && <>
     <Metrics items={[
       { label: '工作表', value: sheets.length },
       { label: '当前表记录', value: data?.records.length ?? 0 },
@@ -130,7 +114,7 @@ export default function Overview({ project, save, navigate, openResult, selectSh
       </section>
     </div>
     </>}
-    {topic && !data && !project.results.length && project.description &&
+    {!data && !project.results.length && project.description &&
       <p className="panel panel-body project-description">{project.description}</p>}
     {!!sheets.length && <section className="panel overview-sheets">
       <div className="panel-header"><h2>{t('项目工作表')}</h2>
