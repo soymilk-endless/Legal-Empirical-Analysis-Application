@@ -1,16 +1,19 @@
-在项目列表点绿色笔记图标，就能回到上次的研究步骤。旧项目和示例项目也可以直接使用同一套四步流程。
+研究沙盘从空白画布开始。在「项目概览」中添加节点，自由安排技术、模型、方案和评价。
 
-[Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.52/Legal-Empirical-Analysis-v0.1.52-windows-x64.exe) · [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.52/Legal-Empirical-Analysis-v0.1.52-macos-arm64.dmg) · [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.52/Legal-Empirical-Analysis.html)
+[Windows x64 安装包（EXE）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.53/Legal-Empirical-Analysis-v0.1.53-windows-x64.exe) · [Apple 芯片安装包（DMG）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.53/Legal-Empirical-Analysis-v0.1.53-macos-arm64.dmg) · [离线单文件（HTML）](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/releases/download/v0.1.53/Legal-Empirical-Analysis.html)
 
-## 接着上次的研究写
+## 设计自己的研究流程
 
-- 点项目名称仍按原设置打开。上次使用的步骤按项目和大类分别保存在本机，切换步骤不会改动项目的更新时间。
-- 在「查看笔记」中点步骤标题，可直接回到对应位置编辑。点「复制笔记」可复制项目名称、大类和已填写的部分，保留换行，省略空白步骤和工作表内容。
-- 长笔记可在小窗口滚动阅读。系统限制剪贴板访问时，可选中文字复制。
+- 从同一材料分出多条路线，再汇合或分别评价。返回上游的连线会标为反馈。
+- 点击连线上的加号插入技术。勾选「保留原路线作对照」可以保留未加入技术的路径。也能并行复制、移动节点和撤销改动。
+- 一项技术可以对应多项预期效果和验证办法。计划按连线整理，可复制计划或导出 SVG 矢量流程图。
 
-## 原有项目
+## 对照实际效果
 
-- 旧项目可直接记录研究问题、研究设计、分析与验证、结论整理，无需补选分类。原笔记和各表的字段对应关系随备份保存。
-- [图文指南](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/blob/v0.1.52/docs/使用指南.md) 已更新快捷入口和笔记操作。
+- 实施时可记录实际观察、对照数值和判断。分支独立保存结果，修改技术后相关的已完成节点标记为待复核。
+- 法律人工智能项目可选用预测、检索、合同、语料标注和配对验证工具。法学实证和法经济学项目保留一站式实证分析。
+- 原研究笔记保留在「项目概览 → 笔记」。项目包可保存各大类的流程、计划、实施记录和笔记。
+
+[图文使用指南](https://github.com/soymilk-endless/Legal-Empirical-Analysis-Application/blob/v0.1.53/docs/使用指南.md)
 
 升级前建议在「文件 → 备份项目」保存副本。Windows 安装包未使用代码签名证书。Mac 版适用于 Apple 芯片，采用临时签名，尚未经过 Apple 公证。

@@ -10,8 +10,8 @@ const GuideReader = lazy(() => import('./guide-reader'))
 const topics = [
   { key: 'overview', title: '从哪里开始创建项目？',
     steps: ['在法学实证、法经济学、法律人工智能中选择一类，填写名称即可创建。',
-      '研究问题、研究设计、分析与验证、结论整理可以自由切换。在“研究设计”中可建表或导入资料。',
-      '点项目列表的笔记图标可继续上次的步骤。在“查看笔记”中可复制已填写的内容。',
+      '在研究沙盘添加任意节点。从同一起点可以分支，点“连线”可汇合。点连线中的加号可插入技术，并保留原路线作对照。',
+      '在“计划”中安排日期，在“实施”中逐项核对效果。原有四步笔记在“笔记”里。',
       '在“编辑项目资料”中可更换大类。按 Ctrl / ⌘ + \\ 可收起或展开功能栏。'],
     actions: ['新建项目', '手工建表', '导入数据'] },
   { key: 'data', title: '怎样补录记录和增加列？',
@@ -32,7 +32,7 @@ const topics = [
     actions: ['统计分析', '筛选样本', '知识卡片'] },
   { key: 'results', title: '怎样保存、复算和分享结果？',
     steps: ['结果页保留运行记录。表格或筛选条件变动后，先检查版本提示，再复用分析设定运行。',
-      '可在结果页导出选中的分析。需要组织多组表格和图形时，在一站式实证分析中预览报告。'],
+      '在结果页勾选分析结果，可逐项核对表格和图形后导出。'],
     actions: ['结果', '一站式实证分析'] },
   { key: 'charts', title: '怎样保存图表供下次调整？',
     steps: ['先在图表库选图形和变量，核对分组、坐标与样本范围，再保存图表。',
@@ -47,7 +47,7 @@ const topics = [
       '生成计划，逐项核对变量、分组和分母。执行后预览表格和图形，导出可编辑的 Word 或 PDF。'],
     actions: ['一站式实证分析'] },
   { key: 'research', title: '如何设计一项法律人工智能论文研究？',
-    steps: ['在项目左栏打开“人工智能研究”。工作台内可切换法律判决预测、法律信息检索和合同生成。',
+    steps: ['在法律人工智能项目中打开“人工智能研究”，可切换法律判决预测、法律信息检索和合同生成。',
       '写下研究问题、改进思路和验证办法。可以随时保存版本或导出提纲 Word。'],
     actions: ['人工智能研究'] },
   { key: 'knowledge', title: '怎样查概念和做练习？',
@@ -70,7 +70,8 @@ const topics = [
     actions: ['模型配置', 'AI 辅助'] },
 ]
 
-export default function WorkspaceHelp({ context, items, shortcut, close, quick }: {
+export default function WorkspaceHelp({ context, workbench, items, shortcut, close, quick }: {
+  workbench?: 'research' | 'report'
   context: string; items: Destination[]; shortcut: string; close: () => void; quick: () => void
 }) {
   const t = useTranslation()
@@ -83,7 +84,8 @@ export default function WorkspaceHelp({ context, items, shortcut, close, quick }
   useEffect(() => { if (!reader) filter.current?.focus() }, [reader])
   const normalize = (s: string) => s.trim().normalize('NFKC').toLowerCase()
   const words = normalize(query).split(/\s+/u)
-  const choices = topics.map(topic => {
+  const choices = topics.filter(topic =>
+    !workbench || topic.key !== 'research' && topic.key !== 'report' || topic.key === workbench).map(topic => {
     const heading = normalize(t(topic.title))
     const all = normalize([topic.title, ...topic.steps, ...topic.actions].flatMap(text => [text, t(text)]).join(' '))
     return { ...topic, matches: words.every(w => all.includes(w)),

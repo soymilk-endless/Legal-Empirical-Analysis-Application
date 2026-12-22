@@ -1,3 +1,4 @@
+import { validStudyBoards } from './study-board'
 import { validClassification, validColumnChoices } from './project-profile'
 import { isDirection } from './project-direction'
 import { validChart } from './chart-view'
@@ -108,7 +109,7 @@ export function checkedProject(value: unknown, expected?: string, deep = false):
   const p = value as Project
   const message = '项目文件不完整或格式无法识别，已保留原文件。'
   if (!p || !id(p.id) || expected !== undefined && p.id !== expected || !text(p.name) || !p.name.trim() ||
-    p.direction !== undefined && !isDirection(p.direction) || !validClassification(p) ||
+    p.direction !== undefined && !isDirection(p.direction) || !validClassification(p) || !validStudyBoards(p.studyBoards) ||
     p.question !== undefined && !text(p.question) || p.description !== undefined && !text(p.description) ||
     p.saveVersion !== undefined && !text(p.saveVersion) || p.updatedAt !== undefined && !text(p.updatedAt) ||
     !Array.isArray(p.results) || !rules(p.rules) || p.dataset !== null && !checkSheet(p.dataset, deep) ||

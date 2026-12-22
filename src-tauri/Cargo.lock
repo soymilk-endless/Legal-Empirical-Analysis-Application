@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "legal-empirical-workbench"
-version = "0.1.52"
+version = "0.1.53"
 dependencies = [
  "objc2",
  "objc2-app-kit",

@@ -1,4 +1,5 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import type { StudyTool } from '../study-ai'
 import { ArrowLeft, ArrowRight, CheckCircle2, Copy, Download, FileText, LockKeyhole, MessageSquareText, Plus, Save, Target } from 'lucide-react'
 import { downloadFile } from '../files'
 import { useTranslation } from '../interface-language'
@@ -58,7 +59,8 @@ function PaperPreview({ paper, change }: { paper: Paper; change: (patch: Partial
   </section>
 }
 
-export function DesignPage({ detailed, paper, access, change, saved, fork, create, discard, source, projectQuestion }: {
+export function DesignPage({ detailed, paper, access, change, saved, fork, create, discard, source, projectQuestion, evaluation }: {
+  evaluation?: StudyTool
   detailed: boolean; paper: Paper; access: ModelAccess
   change: (next: Paper) => void
   saved: (item: Paper) => void; fork: (item: Paper) => void
@@ -67,6 +69,7 @@ export function DesignPage({ detailed, paper, access, change, saved, fork, creat
   const t = useTranslation()
   const { plan, lockedAt } = paper
   const [step, setStep] = useState<DesignStep>(steps[0])
+  useLayoutEffect(() => { if (evaluation) setStep(steps[3]) }, [evaluation])
   const [dialog, setDialog] = useState<'lock' | 'review' | 'fork' | 'critique'>()
   const [suggestion, setSuggestion] = useState<Suggestion>()
   const seen = !!paper.pairs.trim() || !!paper.examined

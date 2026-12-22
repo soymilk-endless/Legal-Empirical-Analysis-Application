@@ -4,7 +4,7 @@ import { FilePenLine, Folder, FolderOpen, Search, Star, Trash2 } from 'lucide-re
 import { useTranslation } from './interface-language'
 import { dateTime, numberText } from './research'
 import { projectGroup, profilePath, studySteps } from './project-profile'
-import { savedStudyStep } from './study-position'
+import { readStudyView, savedStudyStep } from './study-position'
 import type { ProjectSummary } from './storage'
 import { Paginated } from './ui'
 
@@ -98,7 +98,10 @@ export function ProjectCatalog({ projects, unfinished, opening, select, askToDel
     </div>}
     {items.length ? <Paginated key={query + ':' + order + filterStars + selectedGroup} count={items.length}>{(start, end) => items.slice(start, end).map(item => {
       const step = savedStudyStep(item.id, item.direction ?? 'empirical')
-      const resume = step !== undefined && t(studySteps[step])
+      const position = readStudyView(item.id, item.direction ?? 'empirical')
+      const resume = position.view === 'work' ? t('研究实施') : position.view === 'plan' ? t('研究计划') :
+        position.view === 'design' && position.saved ? t('研究沙盘') : step !== undefined ? t(studySteps[step]) :
+          position.view === 'notes' && t('研究笔记')
       return <div className="project-row" key={item.id}>
         {resume && <button type="button" className="catalog-resume" aria-label={t('继续「{name}」的{step}', { name: item.name, step: resume })}
           title={t('继续「{name}」的{step}', { name: item.name, step: resume })} disabled={opening === item.id}

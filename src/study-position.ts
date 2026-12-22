@@ -1,5 +1,6 @@
 import { directionKeys, type ProjectDirection } from './project-direction'
 import { studySteps } from './project-profile'
+import type { StudyView } from './study-board'
 
 function positionKey(id: string, direction: ProjectDirection) {
   return 'legal-empirical-study-step:' + id + ':' + direction
@@ -34,9 +35,35 @@ export function rememberStudyStep(id: string, direction: ProjectDirection, step:
   }
 }
 
+function viewKey(id: string, direction: ProjectDirection) {
+  return 'legal-empirical-study-view:' + id + ':' + direction
+}
+
+export function readStudyView(id: string, direction: ProjectDirection): { view: StudyView; selected?: string; saved?: boolean } {
+  for (const storage of ['sessionStorage', 'localStorage'] as const) {
+    try {
+      const value = window[storage].getItem(viewKey(id, direction))
+      const [view, selected] = value?.split(':') ?? []
+      if (view === 'design' || view === 'plan' || view === 'work' || view === 'notes')
+        return { view, saved: true, selected: selected && /^[a-f0-9]{32}$/.test(selected) ? selected : undefined }
+    } catch { /* UI state is optional. */ }
+  }
+  return { view: 'design' }
+}
+
+export function rememberStudyView(id: string, direction: ProjectDirection, view: StudyView, selected?: string) {
+  const key = viewKey(id, direction)
+  const value = selected ? view + ':' + selected : view
+  try {
+    localStorage.setItem(key, value)
+    try { sessionStorage.removeItem(key) } catch { /* Optional UI state. */ }
+  } catch {
+    try { sessionStorage.setItem(key, value) } catch { /* Keep the current view in memory. */ }
+  }
+}
+
 export function clearStudySteps(id: string) {
-  for (const direction of directionKeys) {
-    const key = positionKey(id, direction)
+  for (const key of directionKeys.flatMap(direction => [positionKey(id, direction), viewKey(id, direction)])) {
     try { localStorage.removeItem(key) } catch { /* Optional UI state only. */ }
     try { sessionStorage.removeItem(key) } catch { /* Optional UI state only. */ }
   }

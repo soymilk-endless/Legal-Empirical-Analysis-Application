@@ -1,3 +1,4 @@
+import type { StudyBoards } from './study-board'
 import type { DesignNotes, ProfileColumns } from './project-profile'
 import type { ProjectDirection } from './project-direction'
 import { measure } from './cell-number'
@@ -81,6 +82,7 @@ export type Project = {
   direction?: ProjectDirection
   profile?: string
   designNotes?: DesignNotes
+  studyBoards?: StudyBoards
   id: string
   name: string
   saveVersion?: string

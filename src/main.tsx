@@ -1,4 +1,4 @@
-import { directionName } from './project-direction'
+import { directionName, projectWorkbench } from './project-direction'
 import { creationProfile, profileOf, profilePath, suggestedSettings, type Advice } from './project-profile'
 import { NavigationGroup, disclosureKey, useNavigationDrawer } from './project-navigation'
 import { downloadProjectTemplate } from './project-template'
@@ -110,7 +110,7 @@ function App() {
   }, [])
   const [projectList, setProjectList] = useState(cachedProjectSummaries)
   const initialProjectList = useRef(projectList)
-  const [page, setPage] = useState<Page>('overview')
+  const [requestedPage, setPage] = useState<Page>('overview')
   const [knowledgeModule, setKnowledgeModule] = useState<KnowledgeModule>()
   const [knowledgeEntry, setKnowledgeEntry] = useState<{ card: string; from: 'analysis' | 'results' | 'ai' }>()
   const [modal, setModal] = useState<'import' | 'template' | 'create-from-file' | 'report-import' | 'research-import' | 'settings' | 'compute' | 'join' | 'sheets' | 'workbook-export' | 'package-export' | 'package-import' | 'quick' | 'help' | EntryMode | null>(null)
@@ -159,7 +159,10 @@ function App() {
   const desktop = '__TAURI_INTERNALS__' in window
   const editor = useProjectEditor({ keepSummary, preferences: preferencesRef, setWorkbookStatus })
   const { project, currentProject, saveState, update } = editor
-  const views = project?.direction === 'ai' ? [projectViews[0], projectViews[2], projectViews[1], ...projectViews.slice(3)] : projectViews
+  const workbench = projectWorkbench(project?.direction)
+  const views = projectViews.filter(view => view.id !== 'report' && view.id !== 'research' || view.id === workbench)
+  const page = (requestedPage === 'research' || requestedPage === 'report') &&
+    (!project || requestedPage !== workbench) ? 'overview' : requestedPage
   const worksheets = useMemo(() => project ? projectWorksheets(project) : [],
     [project?.dataset, project?.otherWorksheets, project?.rules, project?.worksheetIndex])
   const recentProjects = useMemo(() => [...projectList].sort((a, b) =>
@@ -234,6 +237,8 @@ function App() {
   }, [menu, modal, sidebarExpanded])
 
   function navigate(next: Page) {
+    if ((next === 'research' || next === 'report') && (!currentProject.current ||
+      projectWorkbench(currentProject.current.direction) !== next)) next = 'overview'
     cancelProjectOpen()
     setProjectOpenError('')
     setPage(next)
@@ -256,7 +261,8 @@ function App() {
   }
 
   function openProject(item: Project, destination?: Page, saved = false) {
-    const resume = studies.retained.includes(item.id) ? 'research' : reports.retained.includes(item.id) ? 'report' : undefined
+    const specialty = projectWorkbench(item.direction)
+    const resume = (specialty === 'research' ? studies : reports).retained.includes(item.id) ? specialty : undefined
     const start = item.dataset ? preferences.projectView : 'overview'
     studies.close(item.id)
     reports.close(item.id)
@@ -286,7 +292,7 @@ function App() {
   }
 
   function openReportWorkspace() {
-    if (!project) return
+    if (!project || workbench !== 'report') return
     if (page !== 'report' && !reports.retained.includes(project.id) && (
       reportSource?.projectId !== project.id || reportSource?.worksheetId !== project.dataset?.id)) {
       setReportSource({ projectId: project.id, worksheetId: project.dataset?.id, scope: 'filtered' })
@@ -489,6 +495,8 @@ function App() {
         throw new Error('当前项目已变动，请保存后重新打开。')
       }
       if (!stored) throw new Error('找不到此项目。')
+      if (destination === 'research' && projectWorkbench(stored.direction) !== 'research')
+        throw new Error('这份记录可查看或导出。要继续编辑，请先将来源项目切换为法律人工智能。')
       let item = stored
       if (target?.kind === 'worksheet') {
         const index = projectWorksheets(item).findIndex(sheet => sheet.dataset.id === target.id)
@@ -710,8 +718,9 @@ function App() {
       { label: '差异检验', action: () => openAnalysis('welch') },
       { label: '关联分析', action: () => openAnalysis('pearson') },
       { label: '多变量模型', action: () => openAnalysis('linear') },
-      { label: '一站式实证分析', action: openReportWorkspace, divider: true },
-      { label: '人工智能研究', action: () => navigate('research') },
+      workbench === 'research'
+        ? { label: '人工智能研究', action: () => navigate('research'), divider: true }
+        : { label: '一站式实证分析', action: openReportWorkspace, divider: true },
     ] },
     { name: '图表', items: [
       { label: '查看结果图表', action: () => navigate('results') },
@@ -810,8 +819,8 @@ function App() {
     example={async item => { openProject(await saveProject(item), 'overview', true) }} />
   else if (page === 'overview') body = <Overview key={project.id} project={project} navigate={navigate} activateSheet={selectWorksheet} model={openAnalysis} importData={() => openImport()} report={openReportWorkspace}
     save={(next, typing) => update(next, true, false, typing)} openResult={id => { setSelectedResult(id); navigate('results') }}
-    createSheet={() => setModal('new-sheet')} manage={() => setModal('sheets')} selectSheet={index => { selectWorksheet(index); navigate('data') }} research={() => {
-      setResearchRequest({ kind: 'overview', project })
+    createSheet={() => setModal('new-sheet')} manage={() => setModal('sheets')} selectSheet={index => { selectWorksheet(index); navigate('data') }} research={target => {
+      setResearchRequest({ kind: 'overview', project, target })
       navigate('research')
     }} />
   else if (page === 'data') body = <DataPage key={project.dataset?.id ?? 'empty'} data={project.dataset} profile={project.profile}
@@ -892,8 +901,9 @@ function App() {
       aria-current={page === id ? 'page' : undefined} onClick={() => openView(id)}>
       <Icon size={19} strokeWidth={1.8} aria-hidden="true" /><span className="nav-label"><TechnicalText text={t(title)} passive /></span>
     </button>
-  const dataViews = views.slice(3, 6)
-  const resultViews = views.slice(6)
+  const projectTools = views.filter(view => view.id === 'overview' || view.id === workbench)
+  const dataViews = views.filter(view => ['data', 'variables', 'sample'].includes(view.id))
+  const resultViews = views.filter(view => ['analysis', 'charts', 'results'].includes(view.id))
   const openIssue = projectOpenError && <p className="error" role="alert">{t(projectOpenError)}</p>
   const saveIssue = <SaveNotice editor={editor} />
 
@@ -914,7 +924,7 @@ function App() {
           <span className="nav-section nav-label" title={profilePath(project.profile, t)}>
             {profilePath(project.profile, t) || t(directionName(project.direction))}
           </span>
-          {views.slice(0, 3).map(viewButton)}
+          {projectTools.map(viewButton)}
           <NavigationGroup label="数据管理" compact={compactNav} current={dataViews.find(v => v.id === page)?.id}>
             {dataViews.map(viewButton)}
           </NavigationGroup>
@@ -1003,6 +1013,9 @@ function App() {
             if (!entry.projectId || !projectList.some(item => item.id === entry.projectId)) {
               throw new Error('来源项目已不存在，可查看或导出这份记录。')
             }
+            const origin = project?.id === entry.projectId ? project : projectList.find(item => item.id === entry.projectId)
+            if (projectWorkbench(origin?.direction) !== 'research')
+              throw new Error('这份记录可查看或导出。要继续编辑，请先将来源项目切换为法律人工智能。')
             setArchive(undefined)
             await openStorageProject(entry.projectId, 'research', undefined, { kind: 'restore', entry })
           }} />
@@ -1117,7 +1130,7 @@ function App() {
         if (warning) setWorkbookStatus(warning)
         closeDialog()
       }} />}
-    {modal === 'help' && <WorkspaceHelp context={page} items={quickItems(true)} shortcut={shortcut} close={closeDialog}
+    {modal === 'help' && <WorkspaceHelp context={page} workbench={project ? workbench : undefined} items={quickItems(true)} shortcut={shortcut} close={closeDialog}
       quick={() => setModal('quick')} />}
     {modal === 'quick' && <QuickFind items={quickItems()} close={closeDialog} />}
     {(modal === 'package-export' && project || modal === 'package-import') &&

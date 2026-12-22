@@ -13,3 +13,7 @@ export function isDirection(value: unknown): value is ProjectDirection {
 export function directionName(direction?: ProjectDirection) {
   return projectDirections[direction ?? 'empirical']
 }
+
+export function projectWorkbench(direction?: ProjectDirection) {
+  return direction === 'ai' ? 'research' : 'report'
+}

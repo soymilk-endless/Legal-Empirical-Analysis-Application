@@ -1,3 +1,4 @@
+import type { StudyTool } from './study-board'
 import { ProfileFields } from './direction-picker'
 import { directionName } from './project-direction'
 import { previousStudy, profileOf, profilePath } from './project-profile'
@@ -28,7 +29,7 @@ function ProjectDetails({ project, close, save }: { project: Project; close: () 
         <label>{t('项目名称')}<input required autoFocus value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
         <ProfileFields value={profile} optional={!project.profile} change={setProfile} />
         {project.profile && profile && profile !== project.profile && <p className="muted" role="status">
-          {t('切换大类会保留研究问题、工作表和分析结果。各大类的笔记分别保存。')}</p>}
+          {t('切换大类会保留研究问题、工作表和分析结果。各大类的笔记、模块和进度分别保存。')}</p>}
         <label>{t('研究问题')}<textarea rows={3} maxLength={1500} value={question}
           onChange={e => setQuestion(e.target.value)} /></label>
         <label>{t('项目说明')}<textarea rows={5} maxLength={5000} value={description}
@@ -45,7 +46,7 @@ function ProjectDetails({ project, close, save }: { project: Project; close: () 
 export default function Overview({ project, save, navigate, openResult, selectSheet, activateSheet, createSheet, manage, research, report, model, importData }: {
   report: () => void; model: AnalysisLink; importData: () => void
   project: Project; save: (next: Project, typing?: boolean) => void; navigate: (page: 'data' | 'analysis' | 'sample' | 'variables' | 'results') => void
-  createSheet: () => void; openResult: (id: string) => void; selectSheet: (index: number) => void; activateSheet: (index: number) => void; manage: () => void; research: () => void
+  createSheet: () => void; openResult: (id: string) => void; selectSheet: (index: number) => void; activateSheet: (index: number) => void; manage: () => void; research: (target?: StudyTool) => void
 }) {
   const t = useTranslation()
   const [editing, setEditing] = useState(false)
@@ -59,14 +60,15 @@ export default function Overview({ project, save, navigate, openResult, selectSh
   return <>
     <PageHeading title={project.name} compact actions={<>
       <button className="button secondary" onClick={() => setEditing(true)}><PencilLine size={15} />{t('编辑项目资料')}</button>
-      {(project.direction === 'ai' || data) && <button className="button secondary" onClick={research}><FlaskConical size={16} />{t('打开论文设计')}</button>}
+      {project.direction === 'ai' && <button className="button secondary" onClick={() => research()}><FlaskConical size={16} />{t('打开论文设计')}</button>}
       {data && <button className="button primary" onClick={() => navigate('analysis')}>{t('开始分析')}</button>}
     </>}>{profilePath(project.profile, t) || t(directionName(project.direction))}</PageHeading>
     <DesignWorkspace key={project.profile ?? project.direction ?? 'empirical'} project={project} save={save} model={model}
       sheet={{ names: sheets.map(item => item.name), index: project.worksheetIndex ?? 0,
         sample: current?.sample ?? [], activate: activateSheet }}
-      createSheet={createSheet} importData={importData} report={report}
-      dataPage={() => navigate('data')} results={() => navigate('results')} />
+      createSheet={createSheet} importData={importData} report={report} research={research}
+      dataPage={() => navigate('data')} results={() => navigate('results')}
+      coding={() => navigate('variables')} sample={() => navigate('sample')} />
     {Object.entries(project.designNotes ?? {}).map(([id, notes]) => {
       const history = previousStudy(id)
       if (!history || !notes.some(note => note.trim())) return null

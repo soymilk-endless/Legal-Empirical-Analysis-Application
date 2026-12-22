@@ -1,6 +1,7 @@
 import { lazy, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpenCheck, FilePenLine, FlaskConical, History, ListTree, Scale, Search, Upload } from 'lucide-react'
 import { useTranslation } from '../interface-language'
+import type { StudyTool } from '../study-ai'
 import { profileOf } from '../project-profile'
 import { projectWorksheets, worksheetName } from '../project-worksheets'
 import { makeId, numberText, ruleName, sampleRecords } from '../research'
@@ -26,7 +27,7 @@ const PredictPage = lazy(() => import('./predict-page').then(m => ({ default: m.
 const SearchPage = lazy(() => import('./search-page').then(m => ({ default: m.SearchPage })))
 const trackIcons = { predict: Scale, search: Search, contract: FilePenLine }
 type Tool = Exclude<Bench, 'design'>
-export type ResearchRequest = { kind: 'overview' | 'import'; project: Project } | { kind: 'restore'; entry: Entry }
+export type ResearchRequest = { kind: 'overview' | 'import'; project: Project; target?: StudyTool } | { kind: 'restore'; entry: Entry }
 type Source = { project?: Project; sheetId?: string; filtered: boolean }
 type OpenPaper = { value: Paper; dirty: boolean }
 // A blank outline needs no data. Data tools render only after the project has a worksheet.
@@ -52,6 +53,7 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
 }) {
   const t = useTranslation()
   const primaryTrack = profileOf(current?.profile ?? summary?.profile)?.track
+  const [jump, setJump] = useState<StudyTool>()
   const [papers, setPapers] = useState<OpenPaper[]>(() => [{ value: newPaper(primaryTrack ?? 'predict'), dirty: false }])
   const [activeId, setActiveId] = useState(papers[0].value.id)
   const previousTrack = useRef(primaryTrack)
@@ -130,26 +132,48 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
     setDetailed(true); setTool(next)
     setVisited(prev => new Set([...prev, next]))
   }
-  function chooseSource(next: Source, record?: Entry) {
+  function chooseSource(next: Source, record?: Entry, target?: StudyTool) {
     const apply = () => {
       setDirtyNotes(false); setSource(next); setOriginal(record); setInstance(value => value + 1)
-      if (record && record.kind !== 'design') openTool(record.kind)
+      if (target) followRoute(target)
+      else if (record && record.kind !== 'design') openTool(record.kind)
       setProblem('')
     }
     if (dirtyNotes) setPending({ apply })
     else apply()
+  }
+  function followRoute(target: StudyTool) {
+    setJump(target)
+    if (target.screen === 'annotation') { openTool('annotation'); return }
+    selectTrack(target.track)
+    if (target.screen === 'pilot') openTool(target.track)
+    else { setTool(undefined); setDetailed(true) }
   }
   const received = useRef<ResearchRequest>(undefined)
   useEffect(() => {
     if (!request) { received.current = undefined; return }
     if (received.current === request) return
     received.current = request
+    setJump(undefined)
     if (request.kind === 'restore') {
       void restore(request.entry).catch(error => setProblem(errorMessage(error)))
       consume()
       return
     }
     if (request.project.id !== projectId) return
+    if (request.target) {
+      const { target, project } = request
+      const data = project.dataset
+      const needsWorksheet = target.screen !== 'pilot' || target.track !== 'contract'
+      if (!needsWorksheet || !data) followRoute(target)
+      else if (source.filtered && corpus.dataset.id === data.id && corpus.dataset.revision === data.revision &&
+        JSON.stringify(corpus.filters) === JSON.stringify(project.rules.map(rule => ruleName(data, rule)))) {
+        setSource({ project, filtered: true })
+        followRoute(target)
+      } else chooseSource({ project, filtered: true }, undefined, target)
+      consume()
+      return
+    }
     if (request.kind === 'overview') {
       setTool(undefined)
       const preferred = profileOf(request.project.profile)?.track
@@ -251,13 +275,14 @@ export default function ResearchPage({ projectId, summary, retain, current, sour
         </select>
         <button type="button" className="text-button" onClick={() => dirty ? setClosing(true) : closePaper()}>{t('关闭当前方案')}</button>
       </div>}
-      <DesignPage detailed={detailed} key={paper.id} paper={paper} access={access} projectQuestion={current?.dataset?.synthetic ? undefined : current?.question} source={{ corpus, picker, busy: loading || sourceBusy }} change={next => saveInTab(next, true)}
+      <DesignPage detailed={detailed} key={paper.id} evaluation={jump?.screen === 'evaluate' && jump.track === track ? jump : undefined} paper={paper} access={access} projectQuestion={current?.dataset?.synthetic ? undefined : current?.question} source={{ corpus, picker, busy: loading || sourceBusy }} change={next => saveInTab(next, true)}
         create={() => openPaper(newPaper(track))} discard={papers.length === 1 && dirty ? () => setClosing(true) : undefined}
         saved={next => saveInTab(next, false)} fork={item => openPaper(item, true)} />
     </div>
     <div hidden={!tool}>
       <nav className="lab-tracks" aria-label={t('预实验工具')}>
-        {(['predict', 'search', 'contract', 'annotation'] as const).map(id =>
+        {(['predict', 'search', 'contract', 'annotation'] as const).filter(id =>
+          jump?.screen !== 'pilot' || id === track || id === tool || (id === 'annotation' && track !== 'contract')).map(id =>
           <button key={id} type="button" aria-current={tool === id ? 'page' : undefined} onClick={() => openTool(id)}>{t(benchNames[id])}</button>)}
       </nav>
       {tool !== 'contract' && picker}
